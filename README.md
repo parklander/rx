@@ -177,7 +177,34 @@ RX_INSECURE_COOKIE=1 uvicorn app:app --port 8100      # cookie without HTTPS, lo
    runs the migrations, adds an `rx` systemd service on port 8100, **appends** a Caddy site block
    (fwx's stays), and installs a nightly `pg_dump` (14 days in `/var/backups/rx`).
 3. Create a user (the command is printed at the end).
-4. Updates: `bash /opt/rx/deploy/update.sh`.
+4. Updates: `bash /opt/rx/deploy/update.sh` (see below).
+
+### Updates, rollback and staging
+
+New work goes to the `staging` branch first and is tried on **staging.rx.rtams.ca**, a second copy
+of rx on the same droplet with its own database (`rx_staging`) filled from the live plans. Once it
+works there it is merged into `main` and the live site is updated.
+
+| Task | Command (as root on the droplet) |
+|---|---|
+| Set up staging (once; add the DNS record first) | `bash /opt/rx/deploy/setup-staging.sh staging.rx.rtams.ca` |
+| Update staging to the `staging` branch | `bash /opt/rx-staging/deploy/update.sh staging` |
+| Refresh staging with a copy of live | `bash /opt/rx-staging/deploy/refresh-staging.sh` |
+| Update the live site to `main` | `bash /opt/rx/deploy/update.sh` |
+| List the pre-update backups | `bash /opt/rx/deploy/rollback.sh live list` |
+| Undo the last live update | `bash /opt/rx/deploy/rollback.sh` |
+
+Every `update.sh` first dumps the database and records the running commit in
+`/var/backups/rx/predeploy/<live|staging>/` (newest 10 kept). `rollback.sh` asks you to type
+`ROLLBACK`, saves the current database to `…/safety/`, then puts back the code and the database from
+the chosen backup: anything entered after that backup is removed (photos are kept). Revert the bad
+change on GitHub before the next update, or the update will bring it back. Staging pages show an
+orange STAGING bar. Only live runs the nightly backup and the habitat and DEM sync timers.
+
+Rules that keep existing plans safe:
+- Migrations only add tables and columns. They don't rename or drop them, or rewrite plan content.
+- A renamed form field keeps reading its old key; a removed one stays readable in old plans.
+- New tools (AI review, the planning workflow) get their own tables beside `plans.element`.
 
 **Before loading real CFB Shilo data:** the droplet is outside DND networks. Species locations,
 cultural sites, UXO areas and infrastructure need sign-off for that hosting. Sensitive layers are
