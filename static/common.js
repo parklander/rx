@@ -117,3 +117,15 @@ RX.compassName = (d) => d == null ? "" : ["N", "NE", "E", "SE", "S", "SW", "W", 
 RX.rasterLayer = (meta) => L.tileLayer(meta.tiles, { opacity: (meta.style || {}).opacity ?? 0.6, minZoom: 0, maxZoom: 20,
   minNativeZoom: meta.min_zoom, maxNativeZoom: meta.native_zoom, bounds: meta.bounds, zIndex: 250,
   attribution: "Terrain: NRCan HRDEM / MRDEM; GEM-15 by Google (CC-BY 4.0)" });
+
+// A staging copy says so on every page, so it can't be mistaken for the live site.
+if (location.hostname.startsWith("staging.")) {
+  document.title = "STAGING · " + document.title;
+  const showBanner = () => {
+    const b = document.createElement("div");
+    b.textContent = "STAGING: a test copy of rx. Changes here do not affect the live burn plans.";
+    b.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:100000;background:#b26a00;color:#fff;font:600 12px/1.6 system-ui,sans-serif;text-align:center;padding:2px 8px;pointer-events:none";
+    document.body.appendChild(b);
+  };
+  if (document.body) showBanner(); else document.addEventListener("DOMContentLoaded", showBanner);
+}
