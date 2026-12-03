@@ -169,6 +169,26 @@ RX_INSECURE_COOKIE=1 uvicorn app:app --port 8100      # cookie without HTTPS, lo
 
 `RX_DATABASE_URL` (default `postgresql://rx:rx@localhost/rx`), `RX_TZ` (default `America/Winnipeg`).
 
+### Email sign-in links
+
+The sign-in screen asks for a work email and sends a one-time link (15 minutes, single use, at most
+5 an hour per address). Passwords still work under *Use a password instead*. Give a user an email with
+`python manage.py set-email <username> <email>`, or create one with no password:
+`python manage.py create-user <username> <role> "<Name>" <email>` and leave the password blank.
+
+Settings in `/etc/rx.env` (restart `rx` after changing them):
+
+| Variable | |
+|---|---|
+| `RX_BASE_URL` | `https://rx.rtams.ca` — the address the link points at |
+| `RX_SMTP_HOST`, `RX_SMTP_PORT` (587), `RX_SMTP_SECURITY` (`starttls`/`ssl`/`none`) | mail server; unset = the link is written to the log instead (local dev) |
+| `RX_SMTP_USER`, `RX_SMTP_PASSWORD` | if the server needs them |
+| `RX_MAIL_FROM` | e.g. `rx <no-reply@rtams.ca>`; the domain needs SPF/DKIM for the sending service or mail lands in junk |
+| `RX_SIGNUP_DOMAINS` | optional, e.g. `forces.gc.ca,ecn.forces.gc.ca`: anyone at these domains gets a **viewer** account on first sign-in (no sensitive layers); promote with `create-user` |
+
+The token travels in the `#fragment` and is only used when the person taps *Continue*, so mail
+scanners (Outlook Safe Links and the like) that open links ahead of the reader don't use it up.
+
 ## Deploy (alongside fwx)
 
 1. DNS: an `A` record for `rx.rtams.ca` pointing at the droplet.

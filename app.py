@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +20,7 @@ import db
 import export_docx
 import field
 import forecast
+import mailer
 import prep
 import program
 import schema
@@ -93,9 +94,52 @@ def login(response: Response, body: dict = Body(...)):
     token = auth.login(body.get("username", ""), body.get("password", ""))
     if not token:
         raise HTTPException(401, "wrong username or password")
+    _set_session_cookie(response, token)
+    return {"ok": True}
+
+
+def _set_session_cookie(response, token):
     response.set_cookie(auth.COOKIE, token, httponly=True, samesite="strict", secure=os.environ.get("RX_INSECURE_COOKIE") != "1",
                         max_age=auth.SESSION_DAYS * 86400, path="/")
-    return {"ok": True}
+
+
+def _send_link(email, url):
+    text = (f"Sign in to rx (prescribed fire planning):\n\n{url}\n\n"
+            f"The link works once and expires in {auth.LINK_MINUTES} minutes. "
+            "If you did not ask for it, ignore this email.")
+    html = (f'<p>Sign in to <b>rx</b> (prescribed fire planning):</p>'
+            f'<p><a href="{url}" style="display:inline-block;padding:10px 18px;background:#b3401e;color:#fff;'
+            f'border-radius:6px;text-decoration:none">Sign in to rx</a></p>'
+            f'<p style="color:#666;font-size:13px">The link works once and expires in {auth.LINK_MINUTES} minutes. '
+            f'If you did not ask for it, ignore this email.</p>')
+    try:
+        mailer.send(email, "Your rx sign-in link", text, html)
+    except Exception:
+        log.exception("could not send sign-in link to %s", email)
+
+
+@app.post("/api/login/email")
+def login_email(request: Request, tasks: BackgroundTasks, body: dict = Body(...)):
+    """Email a one-time sign-in link. Always answers the same so it doesn't reveal who has an account."""
+    email, nxt = body.get("email", ""), body.get("next", "/")
+    ip = request.client.host if request.client else None
+    token = auth.create_link(email, nxt, ip)
+    if token:
+        base = os.environ.get("RX_BASE_URL") or str(request.base_url)
+        # the token rides in the #fragment: never sent to the server or logged, and mail scanners
+        # that open the link don't use it up (the page asks for a click first)
+        url = f"{base.rstrip('/')}{'/m' if nxt == '/m' else '/'}#signin/{token}"
+        tasks.add_task(_send_link, auth.norm_email(email), url)
+    return {"ok": True, "minutes": auth.LINK_MINUTES}
+
+
+@app.post("/api/login/link")
+def login_link(response: Response, body: dict = Body(...)):
+    r = auth.redeem_link(body.get("token", ""))
+    if not r:
+        raise HTTPException(401, "this sign-in link has expired or was already used; ask for a new one")
+    _set_session_cookie(response, r[0])
+    return {"ok": True, "next": r[1]}
 
 
 @app.post("/api/logout")
