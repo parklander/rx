@@ -13,6 +13,7 @@ const bm = RX.basemaps(); bm["Imagery"].addTo(M.map);
 M.map.setView([49.75, -99.5], 11);
 
 async function boot() {
+  if (location.hash.startsWith("#signin/")) return showLogin();
   try {
     await RX.api("/api/me");
     [M.plans, M.layers] = await Promise.all([RX.api("/api/plans"), RX.api("/api/layers")]);
@@ -35,15 +36,7 @@ async function boot() {
 function showLogin() {
   const d = document.getElementById("mlogin"); d.hidden = false;
   Object.assign(d.style, { position: "fixed", inset: 0, background: "var(--bg)", zIndex: 2000 });
-  d.innerHTML = `<form class="login" id="lf"><h2>Sign in</h2><p>rx plan review</p>
-    <div class="field"><label for="u">Username</label><input id="u" autocomplete="username" required></div>
-    <div class="field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
-    <div class="err" id="le" role="alert"></div><button class="btn primary" style="width:100%;min-height:44px">Sign in</button></form>`;
-  document.getElementById("lf").onsubmit = async (e) => {
-    e.preventDefault();
-    try { await RX.api("/api/login", { method: "POST", body: { username: u.value, password: p.value } }); d.hidden = true; boot(); }
-    catch (err) { document.getElementById("le").textContent = err.message; }
-  };
+  RX.signin(d, { next: "/m", subtitle: "rx plan review", onDone: () => { d.hidden = true; boot(); } });
 }
 
 // The whole program: every burn block, tap one to open its plan.

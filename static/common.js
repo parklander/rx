@@ -129,3 +129,68 @@ if (location.hostname.startsWith("staging.")) {
   };
   if (document.body) showBanner(); else document.addEventListener("DOMContentLoaded", showBanner);
 }
+
+// Sign-in panel shared by the desktop editor and the mobile view: email link first, password as a fallback.
+// A link from the email lands on <page>#signin/<token>; the token is only used when the person taps Continue,
+// so mail scanners that open links don't use it up.
+RX.signin = (el, { next = "/", subtitle = "", onDone }) => {
+  const esc = RX.esc;
+  const lastEmail = (() => { try { return localStorage.getItem("rx.email") || ""; } catch (_) { return ""; } })();
+  const clearHash = () => history.replaceState(null, "", location.pathname + location.search);
+  const m = location.hash.match(/^#signin\/([\w-]+)/);
+
+  if (m) {
+    el.innerHTML = `<form class="login" id="lf"><h2>Finish signing in</h2><p>${esc(subtitle)}</p>
+      <div class="err" id="le" role="alert"></div>
+      <button class="btn primary" style="width:100%;min-height:44px">Continue to rx</button>
+      <p style="margin-top:14px"><a href="#" id="lother">Sign in another way</a></p></form>`;
+    el.querySelector("#lother").onclick = (e) => { e.preventDefault(); clearHash(); RX.signin(el, { next, subtitle, onDone }); };
+    el.querySelector("#lf").onsubmit = async (e) => {
+      e.preventDefault();
+      try { await RX.api("/api/login/link", { method: "POST", body: { token: m[1] } }); clearHash(); onDone(); }
+      catch (err) { el.querySelector("#le").textContent = err.message; }
+    };
+    return;
+  }
+
+  const emailForm = () => {
+    el.innerHTML = `<form class="login" id="lf"><h2>Sign in</h2><p>${esc(subtitle)}</p>
+      <div class="field"><label for="le-email">Work email</label>
+        <input id="le-email" type="email" autocomplete="email" inputmode="email" required value="${esc(lastEmail)}"></div>
+      <div class="err" id="le" role="alert"></div>
+      <button class="btn primary" style="width:100%;min-height:44px">Email me a sign-in link</button>
+      <p style="margin-top:14px"><a href="#" id="lpw">Use a password instead</a></p></form>`;
+    el.querySelector("#lpw").onclick = (e) => { e.preventDefault(); pwForm(); };
+    el.querySelector("#lf").onsubmit = async (e) => {
+      e.preventDefault();
+      const email = el.querySelector("#le-email").value.trim();
+      try { localStorage.setItem("rx.email", email); } catch (_) {}
+      try {
+        const r = await RX.api("/api/login/email", { method: "POST", body: { email, next } });
+        el.innerHTML = `<div class="login"><h2>Check your email</h2>
+          <p>If <b>${esc(email)}</b> has access to rx, a sign-in link is on its way. It works once and expires in ${r.minutes} minutes.</p>
+          <p>Nothing there? Check junk mail, or <a href="#" id="lagain">try again</a>.</p></div>`;
+        el.querySelector("#lagain").onclick = (ev) => { ev.preventDefault(); emailForm(); };
+      } catch (err) { el.querySelector("#le").textContent = err.message; }
+    };
+    el.querySelector("#le-email").focus();
+  };
+
+  const pwForm = () => {
+    el.innerHTML = `<form class="login" id="lf"><h2>Sign in</h2><p>${esc(subtitle)}</p>
+      <div class="field"><label for="u">Username</label><input id="u" autocomplete="username" required></div>
+      <div class="field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
+      <div class="err" id="le" role="alert"></div>
+      <button class="btn primary" style="width:100%;min-height:44px">Sign in</button>
+      <p style="margin-top:14px"><a href="#" id="lem">Email me a link instead</a></p></form>`;
+    el.querySelector("#lem").onclick = (e) => { e.preventDefault(); emailForm(); };
+    el.querySelector("#lf").onsubmit = async (e) => {
+      e.preventDefault();
+      try { await RX.api("/api/login", { method: "POST", body: { username: el.querySelector("#u").value, password: el.querySelector("#p").value } }); onDone(); }
+      catch (err) { el.querySelector("#le").textContent = err.message; }
+    };
+    el.querySelector("#u").focus();
+  };
+
+  emailForm();
+};

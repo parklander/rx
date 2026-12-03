@@ -18,6 +18,7 @@ async function call(fn) { try { return await fn(); } catch (e) { if (e.status ==
 
 // --- routing -----------------------------------------------------------------------
 async function route() {
+  if (location.hash.startsWith("#signin/")) return showLogin();
   const m = location.hash.match(/^#plan\/(\d+)(?:\/([\w-]+))?/);
   if (!S.user) {
     try { S.user = await RX.api("/api/me"); } catch (e) { return showLogin(); }
@@ -37,18 +38,8 @@ document.getElementById("logout").onclick = async () => { await RX.api("/api/log
 // --- login ---------------------------------------------------------------------------
 function showLogin() {
   S.user = null;
-  view.innerHTML = `<div class="login-wrap"><form class="login" id="lf">
-    <h2>Sign in</h2><p>Prescribed fire plans and the landscape database.</p>
-    <div class="field"><label for="u">Username</label><input id="u" autocomplete="username" required></div>
-    <div class="field"><label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required></div>
-    <div class="err" id="le" role="alert"></div>
-    <button class="btn primary" style="width:100%">Sign in</button></form></div>`;
-  document.getElementById("lf").onsubmit = async (e) => {
-    e.preventDefault();
-    try { await RX.api("/api/login", { method: "POST", body: { username: u.value, password: p.value } }); route(); }
-    catch (err) { document.getElementById("le").textContent = err.message; }
-  };
-  document.getElementById("u").focus();
+  view.innerHTML = `<div class="login-wrap" id="lw"></div>`;
+  RX.signin(document.getElementById("lw"), { next: "/", subtitle: "Prescribed fire plans and the landscape database.", onDone: route });
 }
 
 // --- program view: every burn block on one map ---------------------------------------

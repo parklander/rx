@@ -1,6 +1,8 @@
 """Admin commands.
 
-    python manage.py create-user <username> <role> "<Display Name>"   (prompts for the password)
+    python manage.py create-user <username> <role> "<Display Name>" [email]
+                         (prompts for a password; leave it blank for email-link sign-in only)
+    python manage.py set-email <username> <email>      (lets that user sign in with an emailed link)
     python manage.py migrate
     python manage.py seed-demo
     python manage.py sync-habitat [--force] [--file CriticalHabitat.zip] [--dry-run]
@@ -31,12 +33,22 @@ def main():
         import dem_sync
         dem_sync.main(sys.argv[2:])
     elif cmd == "create-user":
-        username, role, name = sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else sys.argv[2]
-        pw = getpass.getpass("Password: ") if sys.stdin.isatty() else sys.stdin.readline().strip()
+        username, role = sys.argv[2], sys.argv[3]
+        name = sys.argv[4] if len(sys.argv) > 4 else username
+        email = sys.argv[5] if len(sys.argv) > 5 else None
+        prompt = "Password (blank = email link only): " if email else "Password: "
+        pw = getpass.getpass(prompt) if sys.stdin.isatty() else sys.stdin.readline().strip()
+        if not pw and not email:
+            sys.exit("a user needs a password or an email")
         db.open_pool()
-        auth.create_user(username, name, role, pw)
+        auth.create_user(username, name, role, pw or None, email)
         db.pool.close()
-        print("user", username, "saved with role", role)
+        print("user", username, "saved with role", role, f"and email {email}" if email else "")
+    elif cmd == "set-email":
+        db.open_pool()
+        auth.set_email(sys.argv[2], sys.argv[3])
+        db.pool.close()
+        print("email for", sys.argv[2], "set to", sys.argv[3])
     else:
         print(__doc__)
 
