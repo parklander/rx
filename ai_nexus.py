@@ -73,17 +73,16 @@ def _public_ai_status() -> dict:
 
 def _extract_json(text: str) -> dict:
     s = (text or "").strip()
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", s, re.S)
-    if m:
-        s = m.group(1)
-    else:
-        i, j = s.find("{"), s.rfind("}")
-        if i >= 0 and j > i:
-            s = s[i : j + 1]
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*", "", s)
+        s = re.sub(r"\s*```\s*$", "", s)
+    i, j = s.find("{"), s.rfind("}")
+    if i >= 0 and j > i:
+        s = s[i : j + 1]
     return json.loads(s)
 
 
-def _call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 3500) -> tuple[dict, dict]:
+def _call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 8000) -> tuple[dict, dict]:
     cfg = ai_config()
     if not cfg["configured"]:
         raise HTTPException(
@@ -91,7 +90,8 @@ def _call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 3500) -> t
             "AI is not configured on the server. Set RX_AI_PROVIDER (anthropic|openai|gemini) and RX_AI_API_KEY in /etc/rx.env.",
         )
     prov, key, model, base = cfg["provider"], cfg["api_key"], cfg["model"], cfg["base_url"]
-    timeout = httpx.Timeout(90.0, connect=15.0)
+    timeout = httpx.Timeout(120.0, connect=15.0)
+    stop_reason = None
     try:
         with httpx.Client(timeout=timeout) as client:
             if prov == "anthropic":
@@ -105,13 +105,14 @@ def _call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 3500) -> t
                     },
                     json={
                         "model": model,
-                        "max_tokens": max_tokens,
+                        "max_tokens": max(max_tokens, 16000),
                         "system": system_prompt,
                         "messages": [{"role": "user", "content": user_prompt}],
                     },
                 )
                 r.raise_for_status()
                 data = r.json()
+                stop_reason = data.get("stop_reason")
                 text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
             elif prov == "openai":
                 url = f"{base or 'https://api.openai.com'}/v1/chat/completions"
@@ -164,8 +165,8 @@ def _call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 3500) -> t
     try:
         return _extract_json(text), {"provider": prov, "model": model}
     except Exception as e:
-        log.warning("AI returned non-JSON: %s | %s", e, (text or "")[:400])
-        raise HTTPException(502, "AI response was not valid JSON; please try again.")
+        log.warning("AI returned non-JSON (stop=%s): %s | %s", stop_reason, e, (text or "")[:400])
+        raise HTTPException(502, f"AI response was not valid JSON (stop={stop_reason}): {e}")
 
 
 # --- DB helpers ---------------------------------------------------------------
