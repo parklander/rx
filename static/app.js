@@ -127,7 +127,7 @@ async function showPlan(id, sel) {
   const fresh = S.view !== "plan" || S.planId !== id || !document.getElementById("pv");
   S.view = "plan"; S.mode = "plan"; S.planId = id; S.dirty = false;
   if (fresh) {
-    view.innerHTML = `<div class="ws-bar" id="bar"></div><div class="pv" id="pv"><nav class="pv-nav" id="nav" aria-label="Plan sections"></nav><section class="pv-main" id="main"></section></div>`;
+    view.innerHTML = `<div class="ws-bar" id="bar"></div><div class="pv" id="pv"><nav class="pv-nav" id="nav" aria-label="Plan sections"></nav><section class="pv-main" id="main"></section><aside class="pv-dag" id="dag" aria-label="Planning workflow DAG" hidden></aside></div>`;
     S.mapEl = document.createElement("div"); S.mapEl.id = "map";
     document.getElementById("main").appendChild(S.mapEl); buildMap();
   }
@@ -153,6 +153,7 @@ function renderNav() {
     ${NAV_GROUPS.map(([g, items]) => `<div class="nav-sec">${g}</div>` + items.map(([k, l]) => item(k, `<span class="dot tool"></span><span class="nt">${l}</span>`)).join("")).join("")}`;
   nav.querySelectorAll(".nav-item").forEach((b) => (b.onclick = () => go(b.dataset.k)));
   const cur = nav.querySelector('[aria-current="page"]'); if (cur) cur.scrollIntoView({ block: "nearest" });
+  if (typeof PlanDAG !== "undefined") PlanDAG.render();
 }
 
 function placeMap(slotId) {
@@ -315,9 +316,11 @@ function renderBar() {
     <h2>${esc(p.name)}</h2> ${p.demo ? '<span class="badge demo">DEMO</span>' : ""}<span class="badge ${p.status}">${p.status}</span>
     <span class="meta">v${p.version_no} · ${esc(p.complexity || "complexity —")} · ${esc(p.min_burn_boss || "")}${p.as_of ? " · data frozen " + p.as_of.slice(0, 16).replace("T", " ") : ""}</span>
     <span class="spacer"></span>${actions}
+    <button type="button" class="btn small" id="dag-toggle" aria-pressed="false" title="Show or hide the planning workflow DAG">Workflow DAG</button>
     <a class="btn small" href="/api/plans/${p.id}/export.docx">Export .docx</a>
     <a class="btn small" href="/m#${p.id}" target="_blank" rel="noopener">Mobile ↗</a>`;
   const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  on("dag-toggle", () => typeof PlanDAG !== "undefined" && PlanDAG.toggle());
   const status = (s) => async () => { await call(() => RX.api(`/api/plans/${p.id}/status`, { method: "POST", body: { status: s } })); showPlan(p.id); };
   on("to-review", status("review")); on("to-draft", status("draft"));
   on("approve", async () => { if (confirm("Approve this plan? It will be locked and the data it uses frozen as of now.")) status("approved")(); });
