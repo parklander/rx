@@ -161,17 +161,33 @@ function renderPanel() {
   const rng = (r) => r.low != null && r.high != null ? `${r.low}–${r.high}` : r.low != null ? `≥ ${r.low}` : r.high != null ? `≤ ${r.high}` : "—";
   if (M.tab === "summary") {
     const unit = M.bundle.features.features.filter((f) => f.properties.kind === "burn_unit").reduce((a, f) => a + (f.properties.area_ha || 0), 0);
+    const nx = p.nexus || {};
+    const b = nx.brief || {};
+    const objs = nx.objectives || [];
+    const briefHtml = b.headline ? `<h4>Why we are burning (Team Brief)</h4>
+      <div class="m-brief"><p style="margin:0 0 6px;font-weight:600">${esc(b.headline)}</p>
+      ${b.why_burning ? `<p style="margin:0 0 8px;font-size:14px">${esc(b.why_burning)}</p>` : ""}
+      ${(b.good_fire || []).length ? `<div class="m-cue ok"><b>Good fire:</b> ${esc(b.good_fire.join(" · "))}</div>` : ""}
+      ${(b.too_cool || []).length ? `<div class="m-cue cool"><b>Too cool:</b> ${esc(b.too_cool.join(" · "))}</div>` : ""}
+      ${(b.too_hot || []).length ? `<div class="m-cue hot"><b>Too hot:</b> ${esc(b.too_hot.join(" · "))}</div>` : ""}
+      ${(b.monitoring_checklist || []).length ? `<div class="m-cue"><b>Monitor:</b> ${esc(b.monitoring_checklist.join(" · "))}</div>` : ""}</div>` : "";
+    const objHtml = objs.length ? `<h4>Objectives &amp; Assessment</h4><table class="grid"><tr><th>Objective</th><th>Target</th><th>Outcome</th></tr>
+      ${objs.map((o) => `<tr><td>${esc(o.objective || o.why || "")}</td><td>${esc(o.target || "—")}</td><td><span class="badge ${o.outcome === "met" ? "approved" : o.outcome === "not_met" ? "cancelled" : o.outcome === "partial" ? "review" : "draft"}">${esc((o.outcome || "pending").replace("_", " "))}</span></td></tr>`).join("")}</table>` : "";
     el.innerHTML = `<h3 style="margin:4px 0">${esc(p.name)} ${p.demo ? '<span class="badge demo">DEMO</span>' : ""}</h3>
       <div class="kv"><b>Status</b><span><span class="badge ${p.status}">${p.status}</span> · v${p.version_no}</span>
       <b>Units</b><span>${esc(p.unit_name || "—")}</span><b>Area</b><span>${unit.toFixed(1)} ha</span>
       <b>Complexity</b><span>${esc(p.complexity || "—")} · ${esc(p.min_burn_boss || "")}</span><b>Window</b><span>${esc(p.planned_window || "—")}</span>
       <b>Data as of</b><span>${p.as_of ? p.as_of.slice(0, 16).replace("T", " ") : "live (draft)"}</span></div>
+      ${briefHtml}
+      ${objHtml}
       <h4>Prescription</h4><table class="grid">${p.prescription.map((r) => `<tr><td>${esc(RX.PARAMS[r.param] || r.param)}</td><td class="num">${rng(r)}</td></tr>`).join("")}</table>
       <h4>Map key</h4>${Object.entries(RX.KINDS).filter(([k]) => M.bundle.features.features.some((f) => f.properties.kind === k)).map(([k, v]) => `<div class="feat"><span class="sw" style="background:${v.color}"></span><span class="lbl">${v.label}</span></div>`).join("")}`;
   } else if (M.tab === "ignition") {
     el.innerHTML = p.variants.map((v) => `<h4>${esc(v.name)} <span class="hint">wind from ${v.wind_dir_min}–${v.wind_dir_max}°</span></h4><p class="hint">${esc(v.description || "")}</p>
       ${(v.firing_sequence || []).map((s, i) => `<div class="step"><b>${i + 1}</b><span>${esc(s.step)}</span></div>`).join("")}`).join("") || '<p class="hint">No ignition variants.</p>';
-    const e15 = p.elements["15"]; if (e15) el.innerHTML += `<h4>Element 15 notes</h4><p style="white-space:pre-wrap;font-size:14px">${esc(Object.values(e15.content).join("\n\n"))}</p>`;
+    const e15 = p.elements["15"];
+    const d15 = M.bundle.defs.find((d) => d.code === "15");
+    if (e15 && d15) el.innerHTML += `<h4>Element 15 details</h4><div class="body">${Forms.view(d15.fields, e15.content)}</div>`;
   } else if (M.tab === "values") {
     const fs = M.bundle.overlay.features.filter((f) => f.properties.layer !== "fuels.fuel_class");
     el.innerHTML = `<h4>Fuels (ha)</h4><table class="grid"><tr><th>Class</th><th class="num">Unit</th><th class="num">Contingency</th></tr>

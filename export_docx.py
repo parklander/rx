@@ -161,6 +161,23 @@ def render(plan, defs, overlay, features=None):
         for k, v in content.items():
             if k not in known and v:
                 doc.add_paragraph(f"{k}: {v if isinstance(v, str) else v}")
+        nx = plan.get("nexus") or {}
+        if d["code"] == "5" and (nx.get("intent") or nx.get("objectives")):
+            if nx.get("intent"):
+                doc.add_heading("Purpose / Intent (Why We Are Burning)", level=2)
+                doc.add_paragraph(nx["intent"])
+            if nx.get("objectives"):
+                doc.add_heading("Objectives – Prescription – Monitoring Traceability", level=2)
+                table(
+                    ["ID", "Why / Fire Effect", "Prescription Link (El 7)", "Pre-burn Baseline", "Post-burn Assessment"],
+                    [[o.get("id", ""), f"{o.get('why', '')} {o.get('fire_effect', '')}".strip(), o.get("rx_link", ""), o.get("pre_method", ""), o.get("post_method", "")] for o in nx["objectives"]],
+                )
+        if d["code"] == "21" and any((o.get("pre_baseline") or o.get("post_result") or (o.get("outcome") not in (None, "", "pending"))) for o in (nx.get("objectives") or [])):
+            doc.add_heading("Pre- / Post-Burn Objectives Assessment Scorecard", level=2)
+            table(
+                ["Objective", "Target", "Pre-burn Baseline", "Burn-day Observed", "Post-burn Result", "Outcome"],
+                [[o.get("objective", ""), o.get("target", ""), o.get("pre_baseline", ""), o.get("burn_observed", ""), o.get("post_result", ""), o.get("outcome", "pending")] for o in nx["objectives"]],
+            )
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()

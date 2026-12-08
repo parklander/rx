@@ -144,7 +144,10 @@ function renderNav() {
   const done = S.defs.filter((d) => (els[d.code] || {}).status === "complete").length;
   const item = (key, inner) => `<button type="button" class="nav-item" data-k="${key}" aria-current="${S.sel === key ? "page" : "false"}">${inner}</button>`;
   const nav = document.getElementById("nav");
-  nav.innerHTML = `<div class="nav-sec">Plan elements <span class="hint">${done} of ${S.defs.length} complete</span></div>
+  const nxCount = ((S.plan.nexus && S.plan.nexus.objectives) || []).length;
+  nav.innerHTML = `<div class="nav-sec">Core workflow</div>
+    ${item("nexus", `<span class="dot ${nxCount ? "complete" : "draft"}"></span><span class="nc">NX</span><span class="nt">Objectives &amp; Rx Nexus</span>`)}
+    <div class="nav-sec">Plan elements <span class="hint">${done} of ${S.defs.length} complete</span></div>
     ${S.defs.map((d) => { const st = (els[d.code] || {}).status || "empty";
       return item("e-" + d.code, `<span class="dot ${st}" title="${st}"><span class="sr">${st}</span></span><span class="nc">${d.code}</span><span class="nt">${esc(d.title.replace(/^Appendix [A-F]: /, ""))}</span>`); }).join("")}
     ${NAV_GROUPS.map(([g, items]) => `<div class="nav-sec">${g}</div>` + items.map(([k, l]) => item(k, `<span class="dot tool"></span><span class="nt">${l}</span>`)).join("")).join("")}`;
@@ -163,6 +166,7 @@ function renderMain() {
   if (S.prepLayer) { S.map.removeLayer(S.prepLayer); S.prepLayer = null; }
   S.mode = "plan";
   const lock = locked() ? `<div class="locked">This plan is ${S.plan.status} and locked. Use <b>Amend</b> to make a new version.</div>` : "";
+  if (S.sel === "nexus") return Nexus.render(main, lock);
   if (S.sel.startsWith("e-")) return renderElement(main, S.sel.slice(2), lock);
   if (MAP_VIEWS.has(S.sel)) {
     main.innerHTML = `<div class="split"><div class="map-slot" id="mslot"></div><div class="split-side" id="side">${lock}</div></div>`;
