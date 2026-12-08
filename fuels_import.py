@@ -17,7 +17,7 @@ import zipfile
 import pyogrio
 import pyogrio.raw
 from pyproj import CRS, Transformer
-from shapely import make_valid
+from shapely import force_2d, make_valid
 from shapely.geometry import MultiPolygon, Polygon, mapping
 from shapely.ops import transform as shp_transform
 
@@ -119,7 +119,7 @@ def import_file(
             if skip_nonfuel and cls_name in nonfuel_raw:
                 continue
             fc, fbp = DILLON_CROSSWALK.get(cls_name, (cls_name.lower().replace(" ", "_") or "other", "Unmapped"))
-            g = from_wkb(wkb)
+            g = force_2d(from_wkb(wkb))
             if to_utm:
                 g = shp_transform(to_utm, g)
             g = make_valid(g)
