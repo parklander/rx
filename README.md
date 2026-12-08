@@ -90,6 +90,24 @@ The program view has four tabs: **Map**, **Op order**, **Meetings** and **People
    "role_defaults": {"burn_boss": "..."}}
   ```
 
+## Objectives & Prescription Nexus + AI Assistant
+
+Each plan has an **Objectives & Rx Nexus** workspace (`#plan/<id>/nexus`) that ties **WHY** a block is being burned to PMS 484 Element 5 (Objectives), Element 7 (Prescription), Element 14 (Test Fire), Element 20 (Monitoring), and a pre-/post-burn **Landscape Assessment Scorecard** (which remains editable after approval/implementation).
+
+- **AI Draft Nexus**: turns plain-language burn intent + the block's live database context (area, DEM terrain, fuels, critical habitat, smoke receptors, site visits) into structured PMS 484-compliant objectives, Canadian FWI/weather prescription bounds with low/high rationale, test fire criteria, monitoring rows, and a plain-language team brief.
+- **PMS 484 Compliance Audit**: runs rule-based checks (always available, even without an API key) plus optional LLM technical review flagging vague objectives, prescription-vs-objective mismatches, and unmonitored targets.
+- **Plain-Language Team Brief**: translates formal PMS 484 elements into clear field cues (*Good fire / Too cool / Too hot / Monitoring*) surfaced on desktop, copied into Element 10, and cached offline on Mobile (`/m` Summary tab).
+
+Configure an LLM provider in `/etc/rx.env` (uses existing `httpx`, no extra packages):
+
+```bash
+RX_AI_PROVIDER=anthropic   # anthropic | openai | gemini
+RX_AI_API_KEY=...          # or ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY
+# Optional:
+# RX_AI_MODEL=claude-sonnet-4-20250514
+# RX_AI_BASE_URL=https://...   # for OpenAI-compatible self-hosted models
+```
+
 ## Element forms
 
 Each element's fields are defined in `schema.py` (field types: text, textarea, number, date, time,

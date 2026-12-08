@@ -15,6 +15,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Respo
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import ai_nexus
 import auth
 import db
 import export_docx
@@ -51,6 +52,7 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 app.include_router(field.router)
 app.include_router(prep.router)
 app.include_router(program.router)
+app.include_router(ai_nexus.router)
 
 
 @app.get("/")
@@ -340,6 +342,7 @@ def plan_get(pid: int, user=Depends(auth.current_user)):
            select id, version_no, status, amendment_note from up order by version_no""", (pid,))]
     p["successor"] = db.one("select id from plans.plan where parent_plan_id = %s", (pid,))
     p["prep"] = prep.summarize(pid)
+    p["nexus"] = ai_nexus.summarize_for_plan(pid)
     c = db.one("""with u as (select ST_Centroid(ST_Union(geom)) g from plans.feature where plan_id = %s and kind = 'burn_unit')
                   select ST_Y(g) lat, ST_X(g) lon, ST_X(ST_Transform(g, 32614)) e, ST_Y(ST_Transform(g, 32614)) n from u where g is not null""", (pid,))
     p["centroid"] = {"lat": round(c["lat"], 5), "lon": round(c["lon"], 5), "utm": f"14U {c['e']:.0f} E {c['n']:.0f} N"} if c else None

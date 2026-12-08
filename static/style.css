@@ -240,3 +240,39 @@ a.nav-item { text-decoration: none; }
 .doc > .ff + form.ef, .doc > .ff { margin-bottom: 14px; }
 .nav-item.mtg { grid-template-columns: 0 50px 1fr; }
 .nav-item.mtg .nc { font-size: 12px; }
+
+/* Objectives-Prescription-Assessment Nexus & AI */
+.nx-rx-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border: 1px dashed #c9c4b8; border-radius: 6px; background: #f6f4ee; margin-bottom: 12px; font-size: 13px; }
+.nx-card { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 12px 14px; margin-bottom: 12px; }
+.nx-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #efede6; }
+.nx-head .spacer { flex: 1; }
+.nx-head select { border: 1px solid #b9b4a8; border-radius: 6px; padding: 4px 8px; font-weight: 600; background: #fff; }
+.nx-id { font-weight: 700; font-size: 12px; color: var(--muted); background: #f1efe8; border-radius: 4px; padding: 2px 7px; font-variant-numeric: tabular-nums; }
+.nx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.nx-grid .ff.wide { grid-column: 1 / -1; }
+.nx-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.nx-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; }
+.nx-grid4 .ff.wide { grid-column: 1 / -1; }
+.nx-sub { margin-top: 10px; padding-top: 10px; border-top: 1px solid #efede6; }
+.nx-sub.assess { background: #fbfaf6; border: 1px solid #e6e2d6; border-radius: 6px; padding: 10px 12px; }
+.nx-sub-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-bottom: 8px; }
+.nx-audit-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; font-size: 14px; }
+.nx-audit-head .spacer { flex: 1; }
+.nx-finding { border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; padding: 9px 12px; margin-bottom: 8px; background: #fff; font-size: 14px; }
+.nx-finding.sev-error { border-left-color: #b3261e; }
+.nx-finding.sev-warn { border-left-color: #d98200; }
+.nx-finding.sev-info { border-left-color: #4f6d8a; }
+.nx-f-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.nx-f-top .spacer { flex: 1; }
+.nx-f-body { color: var(--ink); margin-bottom: 4px; }
+.nx-f-fix { font-size: 13px; color: var(--muted); }
+.nx-brief { font-size: 14px; }
+.nx-brief-hl { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+.nx-brief-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+.nx-cue { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: #fff; }
+.nx-cue h5 { margin: 0 0 6px; font-size: 13px; }
+.nx-cue ul { margin: 0; padding-left: 18px; }
+.nx-cue.ok { border-top: 3px solid #2e7d32; }
+.nx-cue.cool { border-top: 3px solid #1565c0; }
+.nx-cue.hot { border-top: 3px solid #b3261e; }
+@media (max-width: 1100px) { .nx-grid, .nx-grid3, .nx-grid4, .nx-brief-cols { grid-template-columns: 1fr; } }
