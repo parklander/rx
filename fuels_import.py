@@ -15,6 +15,7 @@ import tempfile
 import zipfile
 
 import pyogrio
+import pyogrio.raw
 from pyproj import CRS, Transformer
 from shapely import make_valid
 from shapely.geometry import MultiPolygon, Polygon, mapping
@@ -101,9 +102,10 @@ def import_file(
         to_utm = None if src_crs == utm_crs else Transformer.from_crs(src_crs, utm_crs, always_xy=True).transform
         to_wgs = Transformer.from_crs(utm_crs, CRS.from_epsg(4326), always_xy=True).transform
 
-        avail = list(info.get("fields") or [])
+        raw_fields = info.get("fields")
+        avail = [str(x) for x in raw_fields] if raw_fields is not None else []
         use_field = field if field in avail else (avail[0] if avail else field)
-        _, geom_arr, field_data = pyogrio.raw.read(vec_path, columns=[use_field])
+        _, _, geom_arr, field_data = pyogrio.raw.read(vec_path, columns=[use_field])
         from shapely import from_wkb
 
         records = []
