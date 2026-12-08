@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+from pathlib import Path
 import re
 from typing import Any
 
@@ -82,7 +83,17 @@ def _extract_json(text: str) -> dict:
     return json.loads(s)
 
 
+def _load_local_guidance() -> str:
+    p = Path(__file__).resolve().parent / "guidance" / "pms484_nexus.md"
+    try:
+        txt = p.read_text(encoding="utf-8").strip()
+        return f"\n\n--- LOCAL PROGRAM & PMS 484 GUIDANCE ---\n{txt}" if txt else ""
+    except OSError:
+        return ""
+
+
 def _call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 8000) -> tuple[dict, dict]:
+    system_prompt = system_prompt + _load_local_guidance()
     cfg = ai_config()
     if not cfg["configured"]:
         raise HTTPException(
