@@ -403,6 +403,12 @@ function buildMap() {
   panel.addTo(S.map);
   S.map.pm.setGlobalOptions({ snappable: true, snapDistance: 15 });
   S.map.on("pm:create", onDrawn);
+  let _mvTimer = null;
+  S.map.on("moveend", () => {
+    if (!S.landscape["fuels.fuel_class"]) return;
+    clearTimeout(_mvTimer);
+    _mvTimer = setTimeout(() => toggleLandscape("fuels.fuel_class", true), 250);
+  });
 }
 
 async function toggleLandscape(name, on) {
@@ -410,8 +416,15 @@ async function toggleLandscape(name, on) {
   if (!on) return;
   const meta = S.layers.find((l) => l.name === name);
   if (meta.kind === "raster") { S.landscape[name] = RX.rasterLayer(meta).addTo(S.map); return; }
-  const q = S.asOf ? `?on_ground=${S.asOf}T12:00:00Z` : "";
+  const qs = [];
+  if (S.asOf) qs.push(`on_ground=${S.asOf}T12:00:00Z`);
+  if (name === "fuels.fuel_class" && S.map) {
+    const b = S.map.getBounds().pad(0.2);
+    qs.push(`bbox=${b.getWest().toFixed(5)},${b.getSouth().toFixed(5)},${b.getEast().toFixed(5)},${b.getNorth().toFixed(5)}`);
+  }
+  const q = qs.length ? `?${qs.join("&")}` : "";
   const fc = await call(() => RX.api(`/api/layers/${name}${q}`));
+  if (S.landscape[name]) { S.map.removeLayer(S.landscape[name]); delete S.landscape[name]; }
   S.landscape[name] = RX.landscapeLayer(meta, fc).addTo(S.map);
   if (S.planLayer) S.planLayer.bringToFront();
 }

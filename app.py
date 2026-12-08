@@ -170,7 +170,11 @@ def layer_features(name: str, bbox: Optional[str] = None, known_at: Optional[dat
         id_key = "event_id" if name == "fuels.treatment" else "id"
     if where:
         sql += " where " + " and ".join(where)
-    rows = db.all(sql + " limit 5000", params)
+    if name == "fuels.fuel_class":
+        sql += " order by ST_Area(geom) desc limit 15000"
+    else:
+        sql += " limit 5000"
+    rows = db.all(sql, params)
     for r in rows:
         r.pop("geom", None)
         r.pop("recorded", None)

@@ -62,11 +62,18 @@ RX.layerStyle = (meta) => (f) => {
   const s = meta.style || {}, p = f.properties || {};
   let color = s.color || "#555";
   if (meta.name === "infra.asset") color = { high: "#d84315", moderate: "#f2a900", low: "#888" }[p.vulnerability] || color;
-  if (meta.name === "fuels.fuel_class") color = { mixed_grass: "#c9b458", grass_juniper: "#8fa83a", juniper: "#3f6b3a", aspen: "#5f9f8a", shrub: "#a87a50" }[p.fuel_class] || color;
+  if (meta.name === "fuels.fuel_class") color = {
+    mixed_grass: "#c9b458", grass_juniper: "#8fa83a", juniper: "#3f6b3a", aspen: "#8c9428", shrub: "#a87a50",
+    grass_100: "#9ee035", grass_50: "#c7eb6b", grass_20: "#dceca0",
+    conifer_plantation: "#2f6e32", pine_unverified: "#1b9e77",
+    fen_marsh: "#e377c2", riparian: "#9467bd", recent_burn: "#d62728",
+    bare_soil: "#f0c088", roadway: "#8c564b", water: "#1f77b4",
+  }[p.fuel_class] || color;
   if (meta.name === "smoke.receptor") color = { high: "#b3261e", moderate: "#b26a00", low: "#666" }[p.sensitivity] || color;
   const proposed = meta.name === "habitat.critical_habitat" && p.status === "proposed";
-  return { color, weight: s.weight || 2, dashArray: proposed ? "6 4" : s.dash, fillColor: color,
-           fillOpacity: s.fill ? (meta.name === "fuels.fuel_class" ? 0.45 : proposed ? 0.08 : 0.18) : 0.05 };
+  const w = meta.name === "fuels.fuel_class" ? 0.8 : (s.weight || 2);
+  return { color, weight: w, dashArray: proposed ? "6 4" : s.dash, fillColor: color,
+           fillOpacity: s.fill ? (meta.name === "fuels.fuel_class" ? 0.42 : proposed ? 0.08 : 0.18) : 0.05 };
 };
 
 // Readable popup lines for layers whose raw attributes are noisy.
