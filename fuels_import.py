@@ -72,6 +72,127 @@ def _open_vector(path: Path, tmpdir: str) -> Path:
     return path
 
 
+def import_file(
+    src_path: Path,
+    field: str = "Final_Clas",
+    release: str = "Fuels 2025 (Dillon Sentinel-2)",
+    source: str = "Dillon 2025 Sentinel-2 land cover (crosswalked to FBP)",
+    valid_from: str = "2025-09-01",
+    min_ha: float = 0.05,
+    simplify_m: float = 4.0,
+    skip_nonfuel: bool = False,
+    replace_source: bool = False,
+    dry_run: bool = False,
+    who: str = "import-fuels",
+    open_db: bool = False,
+) -> dict:
+    src_path = Path(src_path)
+    if not src_path.exists():
+        raise FileNotFoundError(f"File not found: {src_path}")
+
+    min_m2 = float(min_ha) * 10000.0
+    nonfuel_raw = {"Bare_Soil", "Roadway_Bare_Soil", "Water"}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        vec_path = _open_vector(src_path, tmp)
+        info = pyogrio.read_info(vec_path)
+        src_crs = CRS.from_user_input(info["crs"]) if info.get("crs") else CRS.from_epsg(2957)
+        utm_crs = src_crs if src_crs.is_projected else CRS.from_epsg(2957)
+        to_utm = None if src_crs == utm_crs else Transformer.from_crs(src_crs, utm_crs, always_xy=True).transform
+        to_wgs = Transformer.from_crs(utm_crs, CRS.from_epsg(4326), always_xy=True).transform
+
+        avail = list(info.get("fields") or [])
+        use_field = field if field in avail else (avail[0] if avail else field)
+        _, geom_arr, field_data = pyogrio.raw.read(vec_path, columns=[use_field])
+        from shapely import from_wkb
+
+        records = []
+        stats_ha = defaultdict(float)
+        stats_cnt = defaultdict(int)
+        dropped = 0
+
+        raw_vals = field_data[0]
+        for wkb, raw_cls in zip(geom_arr, raw_vals):
+            cls_name = str(raw_cls or "").strip()
+            if skip_nonfuel and cls_name in nonfuel_raw:
+                continue
+            fc, fbp = DILLON_CROSSWALK.get(cls_name, (cls_name.lower().replace(" ", "_") or "other", "Unmapped"))
+            g = from_wkb(wkb)
+            if to_utm:
+                g = shp_transform(to_utm, g)
+            g = make_valid(g)
+            for poly in _iter_polygons(g):
+                if poly.area < min_m2:
+                    dropped += 1
+                    continue
+                if simplify_m > 0:
+                    poly = make_valid(poly.simplify(simplify_m, preserve_topology=True))
+                for clean_p in _iter_polygons(poly):
+                    if clean_p.area < min_m2:
+                        continue
+                    wgs = shp_transform(to_wgs, clean_p)
+                    mp = MultiPolygon([wgs])
+                    stats_ha[(cls_name, fc, fbp)] += clean_p.area / 10000.0
+                    stats_cnt[(cls_name, fc, fbp)] += 1
+                    records.append({
+                        "fuel_class": fc,
+                        "fbp_equiv": fbp,
+                        "source": source,
+                        "geom": mapping(mp),
+                    })
+
+    classes = [
+        {"raw": raw, "fuel_class": fc, "fbp_equiv": fbp, "polygons": stats_cnt[(raw, fc, fbp)], "ha": round(ha, 1)}
+        for (raw, fc, fbp), ha in sorted(stats_ha.items(), key=lambda kv: -kv[1])
+    ]
+    out = {
+        "dry_run": dry_run,
+        "release": release,
+        "field": use_field,
+        "total_polygons": len(records),
+        "dropped_slivers": dropped,
+        "total_ha": round(sum(c["ha"] for c in classes), 1),
+        "classes": classes,
+        "release_id": None,
+        "retired": 0,
+    }
+    if dry_run:
+        return out
+
+    if open_db:
+        db.open_pool()
+    try:
+        with db.tx() as c:
+            if replace_source:
+                old = c.execute(
+                    "select feature_id from fuels.fuel_class where recorded @> now() and valid @> now() and source = %s",
+                    (source,),
+                ).fetchall()
+                for row in old:
+                    c.execute(
+                        "select meta.vretire('fuels.fuel_class'::regclass, %s::uuid, %s::timestamptz, %s, %s)",
+                        (row["feature_id"], valid_from, f"Replaced by {release}", who),
+                    )
+                out["retired"] = len(old)
+
+            rel = c.execute(
+                "insert into meta.release (layer, name, notes, created_by, published_at) values ('fuels.fuel_class', %s, %s, %s, now()) returning id",
+                (release, f"Imported {len(records)} polygons from {src_path.name} (min_ha={min_ha}, simplify_m={simplify_m})", who),
+            ).fetchone()
+            rid = rel["id"]
+            out["release_id"] = rid
+
+            for rec in records:
+                c.execute(
+                    "select meta.vwrite('fuels.fuel_class'::regclass, null, %s, %s::timestamptz, %s, %s, %s)",
+                    (db.jsonb(rec), valid_from, release, who, rid),
+                )
+    finally:
+        if open_db:
+            db.pool.close()
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="manage.py import-fuels")
     ap.add_argument("file", help="Path to zipped shapefile (.zip), .shp, or .gpkg")
@@ -86,96 +207,23 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="Inspect counts and hectares without writing to PostgreSQL")
     args = ap.parse_args(argv)
 
-    src_path = Path(args.file)
-    if not src_path.exists():
-        raise SystemExit(f"File not found: {src_path}")
-
-    min_m2 = args.min_ha * 10000.0
-    nonfuel_raw = {"Bare_Soil", "Roadway_Bare_Soil", "Water"}
-
-    with tempfile.TemporaryDirectory() as tmp:
-        vec_path = _open_vector(src_path, tmp)
-        info = pyogrio.read_info(vec_path)
-        src_crs = CRS.from_user_input(info["crs"]) if info.get("crs") else CRS.from_epsg(2957)
-        utm_crs = src_crs if src_crs.is_projected else CRS.from_epsg(2957)
-        to_utm = None if src_crs == utm_crs else Transformer.from_crs(src_crs, utm_crs, always_xy=True).transform
-        to_wgs = Transformer.from_crs(utm_crs, CRS.from_epsg(4326), always_xy=True).transform
-
-        meta_cols, geom_arr, field_data = pyogrio.raw.read(vec_path, columns=[args.field])
-        from shapely import from_wkb
-
-        records = []
-        stats_ha = defaultdict(float)
-        stats_cnt = defaultdict(int)
-        dropped = 0
-
-        raw_vals = field_data[0]
-        for wkb, raw_cls in zip(geom_arr, raw_vals):
-            cls_name = str(raw_cls or "").strip()
-            if args.skip_nonfuel and cls_name in nonfuel_raw:
-                continue
-            fc, fbp = DILLON_CROSSWALK.get(cls_name, (cls_name.lower().replace(" ", "_") or "other", "Unmapped"))
-            g = from_wkb(wkb)
-            if to_utm:
-                g = shp_transform(to_utm, g)
-            g = make_valid(g)
-            for poly in _iter_polygons(g):
-                area_m2 = poly.area
-                if area_m2 < min_m2:
-                    dropped += 1
-                    continue
-                if args.simplify_m > 0:
-                    poly = poly.simplify(args.simplify_m, preserve_topology=True)
-                    poly = make_valid(poly)
-                for clean_p in _iter_polygons(poly):
-                    if clean_p.area < min_m2:
-                        continue
-                    wgs = shp_transform(to_wgs, clean_p)
-                    mp = MultiPolygon([wgs])
-                    stats_ha[(cls_name, fc, fbp)] += clean_p.area / 10000.0
-                    stats_cnt[(cls_name, fc, fbp)] += 1
-                    records.append({
-                        "fuel_class": fc,
-                        "fbp_equiv": fbp,
-                        "source": args.source,
-                        "geom": mapping(mp),
-                    })
-
-    print(f"Prepared {len(records)} stand polygons (dropped {dropped} slivers < {args.min_ha} ha):")
-    for (raw, fc, fbp), ha in sorted(stats_ha.items(), key=lambda kv: -kv[1]):
-        print(f"  {raw:20s} -> {fc:20s} | {fbp:56s} | {stats_cnt[(raw, fc, fbp)]:5d} polys | {ha:8.1f} ha")
-
-    if args.dry_run:
+    res = import_file(
+        Path(args.file),
+        field=args.field,
+        release=args.release,
+        source=args.source,
+        valid_from=args.valid_from,
+        min_ha=args.min_ha,
+        simplify_m=args.simplify_m,
+        skip_nonfuel=args.skip_nonfuel,
+        replace_source=args.replace_source,
+        dry_run=args.dry_run,
+        open_db=True,
+    )
+    print(f"Prepared {res['total_polygons']} stand polygons (dropped {res['dropped_slivers']} slivers < {args.min_ha} ha):")
+    for c in res["classes"]:
+        print(f"  {c['raw']:20s} -> {c['fuel_class']:20s} | {c['fbp_equiv']:56s} | {c['polygons']:5d} polys | {c['ha']:8.1f} ha")
+    if res["dry_run"]:
         print("Dry run complete; no database changes made.")
-        return
-
-    db.open_pool()
-    try:
-        with db.tx() as c:
-            if args.replace_source:
-                old = c.execute(
-                    "select feature_id from fuels.fuel_class where recorded @> now() and valid @> now() and source = %s",
-                    (args.source,),
-                ).fetchall()
-                for row in old:
-                    c.execute(
-                        "select meta.vretire('fuels.fuel_class'::regclass, %s::uuid, %s::timestamptz, %s, %s)",
-                        (row["feature_id"], args.valid_from, f"Replaced by {args.release}", "import-fuels"),
-                    )
-                if old:
-                    print(f"Retired {len(old)} existing polygons from source '{args.source}'.")
-
-            rel = c.execute(
-                "insert into meta.release (layer, name, notes, created_by, published_at) values ('fuels.fuel_class', %s, %s, 'import-fuels', now()) returning id",
-                (args.release, f"Imported {len(records)} polygons from {src_path.name} (min_ha={args.min_ha}, simplify_m={args.simplify_m})"),
-            ).fetchone()
-            rid = rel["id"]
-
-            for rec in records:
-                c.execute(
-                    "select meta.vwrite('fuels.fuel_class'::regclass, null, %s, %s::timestamptz, %s, 'import-fuels', %s)",
-                    (db.jsonb(rec), args.valid_from, args.release, rid),
-                )
-        print(f"Loaded {len(records)} polygons into fuels.fuel_class as release #{rid} ('{args.release}').")
-    finally:
-        db.pool.close()
+    else:
+        print(f"Loaded {res['total_polygons']} polygons into fuels.fuel_class as release #{res['release_id']} ('{res['release']}').")

@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -695,3 +695,44 @@ def plan_bundle(pid: int, user=Depends(auth.current_user)):
     """Everything the mobile review view needs, in one request it can cache for offline use."""
     return {"plan": plan_get(pid, user), "defs": element_defs(user), "features": plan_features(pid, user), "prep": prep.prep_list(pid, user),
             "overlay": plan_overlay(pid, user), "fetched_at": datetime.now(timezone.utc).isoformat()}
+
+
+@app.post("/api/admin/import-fuels")
+def admin_import_fuels(
+    file: UploadFile = File(...),
+    release: str = Form("Fuels 2025 (Dillon Sentinel-2)"),
+    min_ha: float = Form(0.05),
+    simplify_m: float = Form(4.0),
+    skip_nonfuel: bool = Form(False),
+    replace_source: bool = Form(True),
+    dry_run: bool = Form(False),
+    user=Depends(auth.require("planner")),
+):
+    """Upload a zipped shapefile (.zip) or .gpkg and import into fuels.fuel_class."""
+    import tempfile
+    import fuels_import
+
+    suffix = Path(file.filename or "fuels.zip").suffix.lower()
+    if suffix not in (".zip", ".gpkg"):
+        raise HTTPException(400, "Upload a zipped shapefile (.zip) or GeoPackage (.gpkg)")
+    data = file.file.read()
+    if len(data) > 80 * 1024 * 1024:
+        raise HTTPException(413, "File too large (max 80 MB)")
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / (file.filename or f"upload{suffix}")
+        p.write_bytes(data)
+        try:
+            return fuels_import.import_file(
+                p,
+                release=release,
+                min_ha=min_ha,
+                simplify_m=simplify_m,
+                skip_nonfuel=skip_nonfuel,
+                replace_source=replace_source,
+                dry_run=dry_run,
+                who=user["username"],
+                open_db=False,
+            )
+        except Exception as e:
+            log.warning("Fuel import failed: %s", e)
+            raise HTTPException(400, f"Fuel import failed: {e}")

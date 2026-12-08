@@ -60,7 +60,7 @@ async function showList() {
   const plans = await call(() => RX.api("/api/plans"));
   const noBlock = plans.filter((p) => p.area_ha == null && p.status !== "cancelled");
   view.innerHTML = `<div class="ws-bar"><h2>Burn program</h2>${Program.tabs("map")}<span class="meta" id="pstats"></span><span class="spacer"></span>
-      ${can("planner") ? '<button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
+      ${can("planner") ? '<button class="btn small" id="importfuels">Import fuels (.zip)</button><button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
     <div class="ws"><div id="map"></div><div class="side"><div class="tabpanel" id="panel"></div></div></div>`;
   buildMap();
   const filt = new Set(STATUS_ORDER);
@@ -99,6 +99,53 @@ async function showList() {
   render();
   const add = document.getElementById("addblock");
   if (add) add.onclick = () => { S.map.pm.enableDraw("Polygon", { continueDrawing: false }); toast("Draw the burn block on the map. Click the first point to finish; Esc cancels."); };
+  const imp = document.getElementById("importfuels");
+  if (imp) imp.onclick = () => showImportFuels();
+}
+function showImportFuels() {
+  const panel = document.getElementById("panel");
+  panel.innerHTML = `<div class="card-form">
+    <h3>Import Fuel Map (.zip shapefile)</h3>
+    <p class="hint">Upload a zipped land-cover shapefile (e.g. <code>Dillon_2025_landcover.zip</code>). Polygons are exploded, simplified (4 m), crosswalked to CFB Shilo FBP fuel types, and saved as a versioned release in <code>fuels.fuel_class</code>.</p>
+    <div class="field"><label>Zipped shapefile (.zip or .gpkg)</label><input type="file" id="fi-file" accept=".zip,.gpkg"></div>
+    <div class="field"><label>Release name</label><input type="text" id="fi-rel" value="Fuels 2025 (Dillon Sentinel-2)"></div>
+    <div style="display:flex;gap:12px;margin:8px 0;font-size:13px">
+      <label><input type="checkbox" id="fi-skip"> Skip non-fuel (bare/road/water)</label>
+      <label><input type="checkbox" id="fi-rep" checked> Replace prior Dillon import</label>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn small" id="fi-dry">Preview (Dry run)</button>
+      <button type="button" class="btn primary small" id="fi-go">Import into Fuels Layer</button>
+      <button type="button" class="btn small" id="fi-cancel">Cancel</button>
+    </div>
+    <div id="fi-out" style="margin-top:10px"></div>
+  </div>`;
+  document.getElementById("fi-cancel").onclick = () => showList();
+  const run = async (dry) => {
+    const f = document.getElementById("fi-file").files[0];
+    if (!f) return toast("Choose a .zip shapefile first.", true);
+    const out = document.getElementById("fi-out");
+    out.innerHTML = `<p class="hint">${dry ? "Previewing" : "Importing"} ${esc(f.name)}… (takes ~15–30 s for 13 MB shapefile)</p>`;
+    const fd = new FormData();
+    fd.append("file", f);
+    fd.append("release", document.getElementById("fi-rel").value || "Fuels 2025");
+    fd.append("skip_nonfuel", document.getElementById("fi-skip").checked ? "true" : "false");
+    fd.append("replace_source", document.getElementById("fi-rep").checked ? "true" : "false");
+    fd.append("dry_run", dry ? "true" : "false");
+    try {
+      const r = await fetch("/api/admin/import-fuels", { method: "POST", body: fd });
+      const res = await r.json();
+      if (!r.ok) throw new Error(res.detail || `HTTP ${r.status}`);
+      out.innerHTML = `<div class="ok-note">${dry ? "Dry run" : `Loaded release #${res.release_id}`}: <b>${res.total_polygons}</b> stand polygons · <b>${res.total_ha} ha</b> (dropped ${res.dropped_slivers} slivers)</div>
+        <table class="grid"><thead><tr><th>Class</th><th>FBP</th><th class="num">Polys</th><th class="num">ha</th></tr></thead><tbody>
+        ${res.classes.map((c) => `<tr><td>${esc(c.raw)}</td><td>${esc(c.fbp_equiv)}</td><td class="num">${c.polygons}</td><td class="num">${c.ha}</td></tr>`).join("")}</tbody></table>`;
+      if (!dry) toast(`Loaded ${res.total_polygons} fuel polygons into fuels.fuel_class`);
+    } catch (e) {
+      out.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    }
+  };
+  document.getElementById("fi-dry").onclick = () => run(true);
+  document.getElementById("fi-go").onclick = () => run(false);
 }
 function selectBlock(id, zoom) {
   S.selBlock = id;
