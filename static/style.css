@@ -112,8 +112,9 @@ h4 { margin: 16px 0 6px; font-size: 14px; }
 .verdict.go { background: #e6f4e8; color: #1b5e20; } .verdict.part { background: #fff4de; color: #6b4300; } .verdict.no { background: #fbecec; color: #8a1c1c; }
 
 .leaflet-container { font: inherit; }
-.layer-toggle { background: #fff; border: 0; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); padding: 8px 12px; font-weight: 600; font-size: 13px; }
-.layer-panel { background: #fff; padding: 8px 10px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 13px; max-height: 60vh; overflow-y: auto; min-width: 210px; }
+.leaflet-control:has(.layer-toggle) { display: flex; flex-direction: column; align-items: flex-end; }
+.layer-toggle { background: #fff; border: 0; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); padding: 8px 12px; font-weight: 600; font-size: 13px; cursor: pointer; }
+.layer-panel { background: #fff; padding: 8px 10px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.3); font-size: 13px; max-height: 60vh; overflow-y: auto; min-width: 210px; max-width: 360px; margin-top: 6px; }
 .layer-panel label { display: flex; gap: 6px; align-items: center; padding: 3px 0; }
 .layer-panel .sec { font-weight: 700; font-size: 11px; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
 .layer-panel input[type=date] { width: 100%; }
