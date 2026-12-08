@@ -500,20 +500,35 @@ def plan_overlay(pid: int, user=Depends(auth.current_user)):
     if auth.ROLES.index(user["role"]) < 1:
         rows = [r for r in rows if r["layer"] not in sens]
     feats = [{"type": "Feature", "geometry": r["geom_json"],
-              "properties": {"layer": r["layer"], "zone": r["zone"], **db._plain(r["props"] or {})}} for r in rows]
+              "properties": {"layer": r["layer"], "zone": r["zone"], **db._plain(r["props"] or {})}}
+             for r in rows if r["layer"] != "fuels.fuel_class"]
     fuels = db.all("""
         with k as (select coalesce(as_of, now()) t from plans.plan where id = %(p)s),
         u as (select ST_Union(geom) g from plans.feature where plan_id = %(p)s and kind = 'burn_unit'),
         ca as (select ST_Union(geom) g from plans.feature where plan_id = %(p)s and kind = 'contingency_area'),
-        f as (select fuel_class, geom, row_id from fuels.fuel_class, k where recorded @> k.t and valid @> k.t),
+        aoi as (select coalesce(ST_Union(u.g, ca.g), u.g) g from u left join ca on true),
+        f as (
+          select fc.fuel_class, ST_MakeValid(ST_Intersection(fc.geom, aoi.g)) as geom, fc.row_id
+          from fuels.fuel_class fc, k, aoi
+          where aoi.g is not null and fc.recorded @> k.t and fc.valid @> k.t
+            and fc.geom && aoi.g and ST_Intersects(fc.geom, aoi.g)
+        ),
         -- smaller polygons sit on top of the background class: give each point to its smallest polygon
-        ranked as (select f1.fuel_class, ST_Difference(f1.geom, coalesce((select ST_Union(f2.geom) from f f2
-                     where ST_Area(f2.geom) < ST_Area(f1.geom) and ST_Intersects(f1.geom, f2.geom)), ST_SetSRID('GEOMETRYCOLLECTION EMPTY'::geometry, 4326))) g
-                   from f f1)
+        ranked as (
+          select f1.fuel_class,
+                 ST_Difference(f1.geom, coalesce((
+                   select ST_Union(f2.geom) from f f2
+                   where f2.row_id <> f1.row_id and ST_Area(f2.geom) < ST_Area(f1.geom)
+                     and f1.geom && f2.geom and ST_Intersects(f1.geom, f2.geom)
+                 ), ST_SetSRID('GEOMETRYCOLLECTION EMPTY'::geometry, 4326))) g
+          from f f1
+        )
         select fuel_class,
                round((sum(ST_Area(ST_Intersection(ranked.g, u.g)::geography))/10000)::numeric, 1) as unit_ha,
                round((sum(ST_Area(ST_Intersection(ranked.g, ST_Difference(ca.g, u.g))::geography))/10000)::numeric, 1) as contingency_ha
-        from ranked, u, ca group by fuel_class order by unit_ha desc nulls last""", {"p": pid})
+        from ranked, u, ca
+        where u.g is not null
+        group by fuel_class order by unit_ha desc nulls last""", {"p": pid})
     return {"as_of": p["as_of"].isoformat() if p["as_of"] else None, "features": feats,
             "fuels": [db._plain(f) for f in fuels]}
 
