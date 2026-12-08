@@ -104,7 +104,7 @@ Configure an LLM provider in `/etc/rx.env` (uses existing `httpx`, no extra pack
 RX_AI_PROVIDER=anthropic   # anthropic | openai | gemini
 RX_AI_API_KEY=...          # or ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY
 # Optional:
-# RX_AI_MODEL=claude-sonnet-4-20250514
+# RX_AI_MODEL=claude-sonnet-5-5
 # RX_AI_BASE_URL=https://...   # for OpenAI-compatible self-hosted models
 ```
 

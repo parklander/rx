@@ -30,7 +30,7 @@ VALID_PARAMS = {
     "mixing_height_m", "vent_index", "rain_mm",
 }
 DEFAULT_MODELS = {
-    "anthropic": "claude-sonnet-4-20250514",
+    "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4.1",
     "gemini": "gemini-2.5-flash",
 }
@@ -152,7 +152,13 @@ def _call_llm(system_prompt: str, user_prompt: str, max_tokens: int = 3500) -> t
                 raise HTTPException(400, f"Unsupported AI provider: {prov}")
     except httpx.HTTPStatusError as e:
         log.warning("AI HTTP error (%s): %s %s", prov, e.response.status_code, e.response.text[:400])
-        raise HTTPException(502, f"AI provider ({prov}) returned HTTP {e.response.status_code}")
+        detail = ""
+        try:
+            err = e.response.json().get("error")
+            detail = err.get("message") if isinstance(err, dict) else str(err or "")
+        except Exception:
+            detail = e.response.text[:200]
+        raise HTTPException(502, f"AI provider ({prov}, model={model}) HTTP {e.response.status_code}: {detail}")
     except httpx.RequestError as e:
         log.warning("AI request failed (%s): %s", prov, e)
         raise HTTPException(502, f"Could not reach AI provider ({prov}): {e}")
