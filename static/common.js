@@ -58,9 +58,31 @@ RX.featureLayer = (fc, onEach) => L.geoJSON(fc, {
   },
 });
 
+RX.UTIL_STYLE = {
+  "utilities.electric":      { color: "#e53935", label: "Electric (APWA Red)" },
+  "utilities.gas_fuel":      { color: "#eab308", label: "Gas & Fuel / POL (APWA Yellow)" },
+  "utilities.comms":         { color: "#f97316", label: "Communications (APWA Orange)" },
+  "utilities.water":         { color: "#1e88e5", label: "Water & Hydrants (APWA Blue)" },
+  "utilities.sewer":         { color: "#2e7d32", label: "Sanitary Sewer (APWA Green)" },
+  "utilities.storm":         { color: "#00897b", label: "Storm Drainage (APWA Teal)" },
+  "utilities.environmental": { color: "#7b1fa2", label: "Wells & Hazmat (APWA Purple)" },
+};
+
 RX.layerStyle = (meta) => (f) => {
   const s = meta.style || {}, p = f.properties || {};
   let color = s.color || "#555";
+  if (meta.name.startsWith("utilities.")) {
+    color = (RX.UTIL_STYLE[meta.name] || {}).color || color;
+    const aban = p.status === "abandoned";
+    const ug = p.placement === "underground";
+    const oh = p.placement === "overhead" || p.placement === "above_ground";
+    const high = p.vulnerability === "high";
+    const weight = aban ? 1.5 : (oh || high ? 3 : 2.2);
+    const dashArray = aban ? "2 5" : (ug ? "7 4" : null);
+    const opacity = aban ? 0.45 : 0.92;
+    const fillOpacity = aban ? 0.08 : (s.fill ? (high ? 0.28 : 0.18) : 0.12);
+    return { color, weight, dashArray, opacity, fillColor: color, fillOpacity };
+  }
   if (meta.name === "infra.asset") color = { high: "#d84315", moderate: "#f2a900", low: "#888" }[p.vulnerability] || color;
   if (meta.name === "fuels.fuel_class") color = {
     mixed_grass: "#c9b458", grass_juniper: "#8fa83a", juniper: "#3f6b3a", aspen: "#8c9428", shrub: "#a87a50",
@@ -78,6 +100,19 @@ RX.layerStyle = (meta) => (f) => {
 
 // Readable popup lines for layers whose raw attributes are noisy.
 RX.popupLines = (meta, p) => {
+  if (meta.name.startsWith("utilities.")) {
+    const sub = (p.subtype || "").replace(/_/g, " ");
+    const pl = (p.placement || "").replace(/_/g, " ");
+    const st = p.status === "abandoned" ? "Abandoned" : "Active";
+    const vuln = p.vulnerability ? `Fire vulnerability: <b>${RX.esc(p.vulnerability)}</b>` : "";
+    const apwa = (RX.UTIL_STYLE[meta.name] || {}).label || meta.title;
+    return [
+      `${RX.esc(sub)}${pl ? " · " + RX.esc(pl) : ""} · ${st}`,
+      vuln,
+      p.cad_layer ? `CAD layer: <code>${RX.esc(p.cad_layer)}</code>` : "",
+      `${RX.esc(apwa)}${p.source ? " · " + RX.esc(p.source) : ""}`,
+    ].filter(Boolean).join("<br>");
+  }
   if (meta.name !== "habitat.critical_habitat") return null;
   const v = p.valid && p.valid.from ? p.valid.from.slice(0, 10) : "";
   return [p.population && p.population !== p.species ? RX.esc(p.population) : "", p.sci_name ? `<i>${RX.esc(p.sci_name)}</i>` : "",
@@ -92,7 +127,48 @@ RX.layerNote = (l) => l.note ? ` <span class="hint">(${RX.esc(l.note)})</span>` 
 
 RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
   style: RX.layerStyle(meta),
-  pointToLayer: (f, ll) => L.circleMarker(ll, { radius: 6, ...RX.layerStyle(meta)(f), fillOpacity: 0.85, weight: 1.5, color: "#222" }),
+  pointToLayer: (f, ll) => {
+    const st = RX.layerStyle(meta)(f);
+    const p = f.properties || {};
+    if (meta.name === "ops.water_source" && ["fill_point", "well_grid", "well_generator"].includes(p.kind)) {
+      const isFill = p.kind === "fill_point";
+      const isGen = p.kind === "well_generator";
+      return L.circleMarker(ll, {
+        radius: isFill ? 8 : 6.5,
+        fillColor: isFill ? "#0d47a1" : "#1e88e5",
+        color: isGen ? "#f59e0b" : "#ffffff",
+        weight: isGen ? 2.5 : 2,
+        opacity: 0.98,
+        fillOpacity: 0.92,
+      });
+    }
+    if (meta.name.startsWith("utilities.")) {
+      if (["overhead_fill_station", "range_well_grid", "range_well_generator"].includes(p.subtype)) {
+        const isFill = p.subtype === "overhead_fill_station";
+        const isGen = p.subtype === "range_well_generator";
+        return L.circleMarker(ll, {
+          radius: isFill ? 8 : 6.5,
+          fillColor: isFill ? "#0d47a1" : "#1e88e5",
+          color: isGen ? "#f59e0b" : "#ffffff",
+          weight: isGen ? 2.5 : 2,
+          opacity: 0.98,
+          fillOpacity: 0.92,
+        });
+      }
+      const aban = p.status === "abandoned";
+      const high = p.vulnerability === "high" || p.subtype === "fire_hydrant";
+      const r = aban ? 3 : (high ? 6 : (p.vulnerability === "moderate" ? 4.5 : 3.5));
+      return L.circleMarker(ll, {
+        radius: r,
+        fillColor: st.fillColor,
+        color: aban ? "#666" : "#ffffff",
+        weight: high && !aban ? 2 : 1.2,
+        opacity: aban ? 0.45 : 0.95,
+        fillOpacity: aban ? 0.35 : 0.9,
+      });
+    }
+    return L.circleMarker(ll, { radius: 6, ...st, fillOpacity: 0.85, weight: 1.5, color: "#222" });
+  },
   onEachFeature: (f, l) => {
     const p = f.properties;
     const name = p.name || p.species || p.fuel_class || p.plot_code || p.kind || meta.title;

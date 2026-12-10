@@ -64,7 +64,7 @@ async function showList() {
   const plans = await call(() => RX.api("/api/plans"));
   const noBlock = plans.filter((p) => p.area_ha == null && p.status !== "cancelled");
   view.innerHTML = `<div class="ws-bar"><h2>Burn program</h2>${Program.tabs("map")}<span class="meta" id="pstats"></span><span class="spacer"></span>
-      ${can("planner") ? '<button class="btn small" id="importfuels">Import fuels (.zip)</button><button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
+      ${can("planner") ? '<button class="btn small" id="importfuels">Import fuels (.zip)</button><button class="btn small" id="importutil">Import utilities (.gpkg)</button><button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
     <div class="ws"><div id="map"></div><div class="side"><div class="tabpanel" id="panel"></div></div></div>`;
   buildMap();
   const filt = new Set(STATUS_ORDER);
@@ -105,6 +105,8 @@ async function showList() {
   if (add) add.onclick = () => { S.map.pm.enableDraw("Polygon", { continueDrawing: false }); toast("Draw the burn block on the map. Click the first point to finish; Esc cancels."); };
   const imp = document.getElementById("importfuels");
   if (imp) imp.onclick = () => showImportFuels();
+  const impu = document.getElementById("importutil");
+  if (impu) impu.onclick = () => showImportUtilities();
 }
 function showImportFuels() {
   const panel = document.getElementById("panel");
@@ -150,6 +152,51 @@ function showImportFuels() {
   };
   document.getElementById("fi-dry").onclick = () => run(true);
   document.getElementById("fi-go").onclick = () => run(false);
+}
+function showImportUtilities() {
+  const panel = document.getElementById("panel");
+  panel.innerHTML = `<div class="card-form">
+    <h3>Import Utilities (.gpkg)</h3>
+    <p class="hint">Upload a separated utilities GeoPackage (e.g. <code>utilities_8400.gpkg</code> extracted from <code>Utilities 8400.dwg</code>). Each APWA / CSA S250 class is loaded into its own versioned layer and checked automatically in <b>Values and fuels</b>.</p>
+    <div class="field"><label>Utilities GeoPackage (.gpkg or .zip)</label><input type="file" id="ui-file" accept=".gpkg,.zip"></div>
+    <div class="field"><label>Release name</label><input type="text" id="ui-rel" value="Utilities 8400 (CFB Shilo)"></div>
+    <div style="display:flex;gap:12px;margin:8px 0;font-size:13px;flex-wrap:wrap">
+      <label><input type="checkbox" id="ui-skip"> Skip abandoned lines/equipment</label>
+      <label><input type="checkbox" id="ui-rep" checked> Replace prior Utilities 8400 import</label>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn small" id="ui-dry">Preview (Dry run)</button>
+      <button type="button" class="btn primary small" id="ui-go">Import Utilities Layers</button>
+      <button type="button" class="btn small" id="ui-cancel">Cancel</button>
+    </div>
+    <div id="ui-out" style="margin-top:10px"></div>
+  </div>`;
+  document.getElementById("ui-cancel").onclick = () => showList();
+  const run = async (dry) => {
+    const f = document.getElementById("ui-file").files[0];
+    if (!f) return toast("Choose a .gpkg file first.", true);
+    const out = document.getElementById("ui-out");
+    out.innerHTML = `<p class="hint">${dry ? "Previewing" : "Importing"} ${esc(f.name)}…</p>`;
+    const fd = new FormData();
+    fd.append("file", f);
+    fd.append("release", document.getElementById("ui-rel").value || "Utilities 8400 (CFB Shilo)");
+    fd.append("skip_abandoned", document.getElementById("ui-skip").checked ? "true" : "false");
+    fd.append("replace_source", document.getElementById("ui-rep").checked ? "true" : "false");
+    fd.append("dry_run", dry ? "true" : "false");
+    try {
+      const r = await fetch("/api/admin/import-utilities", { method: "POST", body: fd });
+      const res = await r.json();
+      if (!r.ok) throw new Error(res.detail || `HTTP ${r.status}`);
+      out.innerHTML = `<div class="ok-note">${dry ? "Dry run" : "Imported"}: <b>${res.total_features}</b> features across <b>${res.classes.length}</b> utility classes${res.skipped_abandoned ? ` (skipped ${res.skipped_abandoned} abandoned)` : ""}</div>
+        <table class="grid"><thead><tr><th>Class</th><th>APWA</th><th class="num">Active</th><th class="num">Aban</th><th class="num">High vuln</th></tr></thead><tbody>
+        ${res.classes.map((c) => `<tr><td>${esc(c.title)}</td><td>${esc(c.apwa)}</td><td class="num">${c.active}</td><td class="num">${c.abandoned}</td><td class="num">${c.high}</td></tr>`).join("")}</tbody></table>`;
+      if (!dry) toast(`Loaded ${res.total_features} utility features into utilities.* layers`);
+    } catch (e) {
+      out.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    }
+  };
+  document.getElementById("ui-dry").onclick = () => run(true);
+  document.getElementById("ui-go").onclick = () => run(false);
 }
 function selectBlock(id, zoom) {
   S.selBlock = id;
@@ -393,10 +440,16 @@ function buildMap() {
     const d = L.DomUtil.create("div", "layer-panel", wrap); d.hidden = true;
     tb.onclick = () => { d.hidden = !d.hidden; tb.setAttribute("aria-expanded", String(!d.hidden)); tb.textContent = d.hidden ? "Layers ▾" : "Layers ▴"; };
     L.DomEvent.disableClickPropagation(wrap); L.DomEvent.disableScrollPropagation(wrap);
+    const utilLayers = S.layers.filter((l) => l.visible && l.name.startsWith("utilities."));
+    const otherLayers = S.layers.filter((l) => l.visible && l.kind !== "raster" && !l.name.startsWith("utilities."));
     d.innerHTML = `<div class="sec">Basemap</div>${Object.keys(bm).map((k, i) => `<label><input type="radio" name="bm" value="${k}" ${i === 0 ? "checked" : ""}> ${k}</label>`).join("")}
       ${S.layers.some((l) => l.kind === "raster") ? `<div class="sec">Terrain</div>${S.layers.filter((l) => l.kind === "raster").map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${RX.layerNote(l)}</label>`).join("")}` : ""}
+      ${utilLayers.length ? `<div class="sec">Utilities (APWA / CSA S250)</div>${utilLayers.map((l) => {
+        const col = (RX.UTIL_STYLE[l.name] || l.style || {}).color || "#555";
+        return `<label><input type="checkbox" data-layer="${l.name}"> <span class="sw" style="background:${col};display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;vertical-align:middle"></span>${esc(l.title)}${RX.layerNote(l)}</label>`;
+      }).join("")}<div class="hint" style="margin:2px 0 4px">Solid: overhead/above-ground · Dashed: underground · Dotted: abandoned</div>` : ""}
       <div class="sec">Landscape layers</div>
-      ${S.layers.filter((l) => l.visible && l.kind !== "raster").map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${l.kind === "event" ? ' <span class="hint">(records)</span>' : ""}${RX.layerNote(l)}</label>`).join("")}
+      ${otherLayers.map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${l.kind === "event" ? ' <span class="hint">(records)</span>' : ""}${RX.layerNote(l)}</label>`).join("")}
       <div class="sec">Show layers as on</div><input type="date" id="asof" aria-label="Show landscape layers as they were on this date">
       <div class="hint" style="margin-top:4px">Blank = current.</div>`;
     d.querySelectorAll('input[name="bm"]').forEach((r) => (r.onchange = () => { Object.values(bm).forEach((b) => S.map.removeLayer(b)); bm[r.value].addTo(S.map).bringToBack(); }));
@@ -409,9 +462,10 @@ function buildMap() {
   S.map.on("pm:create", onDrawn);
   let _mvTimer = null;
   S.map.on("moveend", () => {
-    if (!S.landscape["fuels.fuel_class"]) return;
+    const bboxLayers = Object.keys(S.landscape).filter((n) => n === "fuels.fuel_class" || n.startsWith("utilities."));
+    if (!bboxLayers.length) return;
     clearTimeout(_mvTimer);
-    _mvTimer = setTimeout(() => toggleLandscape("fuels.fuel_class", true), 250);
+    _mvTimer = setTimeout(() => bboxLayers.forEach((n) => toggleLandscape(n, true)), 250);
   });
 }
 
@@ -422,7 +476,7 @@ async function toggleLandscape(name, on) {
   if (meta.kind === "raster") { S.landscape[name] = RX.rasterLayer(meta).addTo(S.map); return; }
   const qs = [];
   if (S.asOf) qs.push(`on_ground=${S.asOf}T12:00:00Z`);
-  if (name === "fuels.fuel_class" && S.map) {
+  if ((name === "fuels.fuel_class" || name.startsWith("utilities.")) && S.map) {
     const b = S.map.getBounds().pad(0.2);
     qs.push(`bbox=${b.getWest().toFixed(5)},${b.getSouth().toFixed(5)},${b.getEast().toFixed(5)},${b.getNorth().toFixed(5)}`);
   }
@@ -499,12 +553,18 @@ function panelValues(root) {
     ${ov.as_of ? `as known when the plan was approved (${ov.as_of.slice(0, 16).replace("T", " ")})` : "right now (draft plans follow the live layers)"}.</p>
     <h4>Fuel classes</h4><table class="grid"><thead><tr><th>Class</th><th class="num">Burn unit ha</th><th class="num">Contingency ha</th></tr></thead>
     <tbody>${ov.fuels.map((f) => `<tr><td>${esc(f.fuel_class)}</td><td class="num">${f.unit_ha ?? 0}</td><td class="num">${f.contingency_ha ?? 0}</td></tr>`).join("") || '<tr><td colspan="3" class="hint">No fuel data under the unit.</td></tr>'}</tbody></table>
-    ${Object.entries(by).filter(([k]) => k !== "fuels.fuel_class").map(([k, fs]) => `<h4>${esc(title(k))}</h4>` + fs.map((f, i) => {
-      const p = f.properties; const name = p.name || p.species || p.grid_id || p.kind || "—";
-      const extra = p.vulnerability || p.sensitivity || p.condition || p.status || p.guard_type || "";
-      return `<div class="feat"><span class="lbl">${esc(name)}${p.grid_id && p.species ? " · " + esc(p.grid_id) : ""}</span><span class="m">${esc(extra)}</span>
-        <span class="badge ${p.zone === "unit" ? "review" : "draft"}">${p.zone}</span><button class="btn small" data-k="${k}" data-i="${i}">Show</button></div>`;
-    }).join("")).join("")}`);
+    ${Object.entries(by).filter(([k]) => k !== "fuels.fuel_class").map(([k, fs]) => {
+      const ucol = (RX.UTIL_STYLE[k] || {}).color;
+      const sw = ucol ? `<span class="sw" style="background:${ucol};display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle"></span>` : "";
+      return `<h4>${sw}${esc(title(k))} <span class="hint">(${fs.length})</span></h4>` + fs.map((f, i) => {
+        const p = f.properties; const name = p.name || p.species || p.grid_id || p.kind || "—";
+        const extra = k.startsWith("utilities.")
+          ? [p.placement ? p.placement.replace(/_/g, " ") : "", p.status === "abandoned" ? "abandoned" : "", p.vulnerability || ""].filter(Boolean).join(" · ")
+          : (p.vulnerability || p.sensitivity || p.condition || p.status || p.guard_type || "");
+        return `<div class="feat"><span class="lbl">${esc(name)}${p.grid_id && p.species ? " · " + esc(p.grid_id) : ""}</span><span class="m">${esc(extra)}</span>
+          <span class="badge ${p.zone === "unit" ? "review" : "draft"}">${p.zone}</span><button class="btn small" data-k="${k}" data-i="${i}">Show</button></div>`;
+      }).join("");
+    }).join("")}`);
   root.querySelectorAll("button[data-k]").forEach((b) => (b.onclick = () => {
     const f = by[b.dataset.k][+b.dataset.i];
     const l = L.geoJSON(f, { style: { color: "#00e5ff", weight: 4, fillOpacity: 0.1 }, pointToLayer: (_, ll) => L.circleMarker(ll, { radius: 10, color: "#00e5ff", weight: 4 }) }).addTo(S.map);

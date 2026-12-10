@@ -6,6 +6,7 @@
     python manage.py sync-habitat [--force] [--file CriticalHabitat.zip] [--dry-run]
     python manage.py sync-dem [--force] [--dry-run]
     python manage.py import-fuels <file.zip|shp|gpkg> [--dry-run] [--replace-source]
+    python manage.py import-utilities <file.gpkg|zip> [--dry-run] [--skip-abandoned] [--replace-source]
 """
 import getpass
 import sys
@@ -34,6 +35,9 @@ def main():
     elif cmd == "import-fuels":
         import fuels_import
         fuels_import.main(sys.argv[2:])
+    elif cmd == "import-utilities":
+        import utilities_import
+        utilities_import.main(sys.argv[2:])
     elif cmd == "create-user":
         username, role, name = sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else sys.argv[2]
         pw = getpass.getpass("Password: ") if sys.stdin.isatty() else sys.stdin.readline().strip()
