@@ -194,7 +194,12 @@ RX_INSECURE_COOKIE=1 uvicorn app:app --port 8100      # cookie without HTTPS, lo
    It installs PostgreSQL/PostGIS, creates the database with a random password in `/etc/rx.env`,
    runs the migrations, adds an `rx` systemd service on port 8100, **appends** a Caddy site block
    (fwx's stays), and installs a nightly `pg_dump` (14 days in `/var/backups/rx`).
-3. Create a user (the command is printed at the end).
+3. Create the first admin (the command is printed at the end). After that, admins add people,
+   change roles, reset passwords and turn accounts off on the **Users** page (top right), and
+   everyone can use **Change password**. Accounts are turned off rather than deleted; every change
+   is logged in `meta.user_event` (never the password). rx won't let the last active admin be
+   demoted or turned off. If nobody can sign in as admin, `manage.py create-user <name> admin`
+   on the droplet still works and reactivates or resets that account.
 4. Updates: `bash /opt/rx/deploy/update.sh` (see below).
 
 ### Updates, rollback and staging

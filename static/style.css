@@ -309,3 +309,13 @@ a.nav-item { text-decoration: none; }
 .dag-node.cur { box-shadow: 0 0 0 2.5px var(--accent); border-color: var(--accent); font-weight: 700; }
 #dag-toggle[aria-pressed="true"] { background: var(--head); color: #fff; border-color: var(--head); }
 @media (max-width: 1280px) { .pv.has-dag { grid-template-columns: 240px minmax(0, 1fr) 340px; } }
+
+/* Users and Change password */
+.page.narrow { max-width: 560px; }
+.ef.one { grid-template-columns: minmax(0, 1fr); }
+.pw-row { display: flex; gap: 6px; }
+.pw-row input { flex: 1; font-family: ui-monospace, Menlo, Consolas, monospace; }
+table.grid.users td.acts { white-space: nowrap; text-align: right; }
+.card-form.done { background: #e6f4e8; border-color: #8fc59a; }
+.card-form.done b { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 600; user-select: all; }
+.uhist { margin-top: 12px; } .uhist ul { margin: 6px 0 0; padding-left: 18px; }

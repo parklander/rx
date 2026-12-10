@@ -23,9 +23,13 @@ async function route() {
     try { S.user = await RX.api("/api/me"); } catch (e) { return showLogin(); }
     document.getElementById("who").textContent = `${S.user.display_name} · ${S.user.role.replace("_", " ")}`;
     document.getElementById("logout").hidden = false;
+    document.getElementById("account-link").hidden = false;
+    document.getElementById("users-link").hidden = !can("admin");
     [S.defs, S.layers] = await Promise.all([RX.api("/api/element-defs"), RX.api("/api/layers")]);
     await Program.loadPeople();
   }
+  if (location.hash === "#users") { S.view = "users"; S.plan = null; return Users.show(); }
+  if (location.hash === "#account") { S.view = "account"; S.plan = null; return Users.account(); }
   if (m) return showPlan(+m[1], m[2]);
   const pg = location.hash.match(/^#program\/(opord|meetings|people)(?:\/(\d+))?/);
   if (pg) return Program.show(pg[1], pg[2] ? +pg[2] : null);

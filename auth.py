@@ -48,6 +48,7 @@ def login(username, password):
         c.execute("delete from meta.session where expires_at < now()")
         c.execute("insert into meta.session (token, user_id, expires_at) values (%s,%s,%s)",
                   (token, u["id"], datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)))
+        c.execute("update meta.app_user set last_login_at = now() where id = %s", (u["id"],))
     return token
 
 

@@ -23,6 +23,7 @@ import field
 import forecast
 import prep
 import program
+import users
 import schema
 
 ROOT = Path(__file__).resolve().parent
@@ -52,6 +53,7 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 app.include_router(field.router)
 app.include_router(prep.router)
 app.include_router(program.router)
+app.include_router(users.router)
 app.include_router(ai_nexus.router)
 
 
