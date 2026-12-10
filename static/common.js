@@ -58,6 +58,16 @@ RX.featureLayer = (fc, onEach) => L.geoJSON(fc, {
   },
 });
 
+RX.UTIL_ORDER = [
+  "utilities.electric",
+  "utilities.gas_fuel",
+  "utilities.comms",
+  "utilities.water",
+  "utilities.sewer",
+  "utilities.storm",
+  "utilities.environmental",
+];
+
 RX.UTIL_STYLE = {
   "utilities.electric":      { color: "#e53935", label: "Electric (APWA Red)" },
   "utilities.gas_fuel":      { color: "#eab308", label: "Gas & Fuel / POL (APWA Yellow)" },
@@ -125,35 +135,39 @@ RX.popupLines = (meta, p) => {
 // "ECCC 2026-06-15 · checked 2026-11-23" for synced layers.
 RX.layerNote = (l) => l.note ? ` <span class="hint">(${RX.esc(l.note)})</span>` : l.sync ? ` <span class="hint">(ECCC ${RX.esc((l.sync.remote_modified || "").slice(0, 10) || "?")}, checked ${l.sync.checked_at.slice(0, 10)}${l.sync.status === "failed" ? ", last check failed" : ""})</span>` : "";
 
+RX.wellMarker = (ll, name, mode) => {
+  const shortName = String(name || "Well")
+    .replace(/\s*\((Overhead Fill Station|Grid Power|Generator Required)\)\s*$/i, "")
+    .replace(/\s+Well$/i, "")
+    .trim() || "Well";
+  const isFill = mode === "fill";
+  const isGen = mode === "gen";
+  const dotColor = isFill ? "#38bdf8" : (isGen ? "#f59e0b" : "#3b82f6");
+  const badge = isFill ? '<span class="tag fill">FILL</span>' : (isGen ? '<span class="tag gen">GEN</span>' : "");
+  return L.marker(ll, {
+    zIndexOffset: isFill ? 600 : 500,
+    icon: L.divIcon({
+      className: "rx-well-pill",
+      html: `<span class="pill"><span class="dot" style="background:${dotColor}"></span>${RX.esc(shortName)}${badge}</span>`,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    }),
+  });
+};
+
 RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
   style: RX.layerStyle(meta),
   pointToLayer: (f, ll) => {
     const st = RX.layerStyle(meta)(f);
     const p = f.properties || {};
     if (meta.name === "ops.water_source" && ["fill_point", "well_grid", "well_generator"].includes(p.kind)) {
-      const isFill = p.kind === "fill_point";
-      const isGen = p.kind === "well_generator";
-      return L.circleMarker(ll, {
-        radius: isFill ? 8 : 6.5,
-        fillColor: isFill ? "#0d47a1" : "#1e88e5",
-        color: isGen ? "#f59e0b" : "#ffffff",
-        weight: isGen ? 2.5 : 2,
-        opacity: 0.98,
-        fillOpacity: 0.92,
-      });
+      const mode = p.kind === "fill_point" ? "fill" : (p.kind === "well_generator" ? "gen" : "grid");
+      return RX.wellMarker(ll, p.name, mode);
     }
     if (meta.name.startsWith("utilities.")) {
       if (["overhead_fill_station", "range_well_grid", "range_well_generator"].includes(p.subtype)) {
-        const isFill = p.subtype === "overhead_fill_station";
-        const isGen = p.subtype === "range_well_generator";
-        return L.circleMarker(ll, {
-          radius: isFill ? 8 : 6.5,
-          fillColor: isFill ? "#0d47a1" : "#1e88e5",
-          color: isGen ? "#f59e0b" : "#ffffff",
-          weight: isGen ? 2.5 : 2,
-          opacity: 0.98,
-          fillOpacity: 0.92,
-        });
+        const mode = p.subtype === "overhead_fill_station" ? "fill" : (p.subtype === "range_well_generator" ? "gen" : "grid");
+        return RX.wellMarker(ll, p.name, mode);
       }
       const aban = p.status === "abandoned";
       const high = p.vulnerability === "high" || p.subtype === "fire_hydrant";

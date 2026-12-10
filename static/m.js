@@ -97,16 +97,23 @@ function fitToSheet(b, maxZoom) {
 // --- layers ---------------------------------------------------------------------
 function buildLayerPanel() {
   const d = document.getElementById("layers");
-  const utilLayers = M.layers.filter((l) => l.visible && l.kind === "state" && l.name.startsWith("utilities."));
+  const utilLayers = M.layers
+    .filter((l) => l.visible && l.kind === "state" && l.name.startsWith("utilities."))
+    .sort((a, b) => RX.UTIL_ORDER.indexOf(a.name) - RX.UTIL_ORDER.indexOf(b.name));
   const otherLayers = M.layers.filter((l) => l.visible && l.kind === "state" && !l.name.startsWith("utilities."));
+  const utilBlock = utilLayers.length ? `<details style="margin:2px 0 4px 18px;border-left:2px solid #ddd;padding-left:8px"><summary style="cursor:pointer;font-size:12px;font-weight:600;color:#666;padding:2px 0">Utilities (APWA)</summary>${utilLayers.map((l) => {
+    const col = (RX.UTIL_STYLE[l.name] || l.style || {}).color || "#555";
+    return `<label><input type="checkbox" data-layer="${l.name}"> <span style="background:${col};display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle"></span>${esc(l.title)}${RX.layerNote(l)}</label>`;
+  }).join("")}</details>` : "";
+  const hasInfra = otherLayers.some((l) => l.name === "infra.asset");
+  const landscapeHtml = otherLayers.map((l) => {
+    const row = `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${RX.layerNote(l)}</label>`;
+    return l.name === "infra.asset" ? row + utilBlock : row;
+  }).join("") + (hasInfra ? "" : utilBlock);
   d.innerHTML = `<div class="sec">Basemap</div>${Object.keys(bm).map((k, i) => `<label><input type="radio" name="bm" value="${k}" ${i === 0 ? "checked" : ""}> ${k}</label>`).join("")}
     <div class="sec">Plan</div><label><input type="checkbox" id="ov" > Values in unit + contingency</label>
     ${M.layers.some((l) => l.kind === "raster") ? `<div class="sec">Terrain</div>${M.layers.filter((l) => l.kind === "raster").map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}</label>`).join("")}` : ""}
-    ${utilLayers.length ? `<div class="sec">Utilities (APWA)</div>${utilLayers.map((l) => {
-      const col = (RX.UTIL_STYLE[l.name] || l.style || {}).color || "#555";
-      return `<label><input type="checkbox" data-layer="${l.name}"> <span style="background:${col};display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle"></span>${esc(l.title)}${RX.layerNote(l)}</label>`;
-    }).join("")}` : ""}
-    <div class="sec">Landscape</div>${otherLayers.map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${RX.layerNote(l)}</label>`).join("")}`;
+    <div class="sec">Landscape</div>${landscapeHtml}`;
   d.querySelectorAll('input[name="bm"]').forEach((r) => (r.onchange = () => { Object.values(bm).forEach((x) => M.map.removeLayer(x)); bm[r.value].addTo(M.map).bringToBack(); }));
   d.querySelector("#ov").onchange = (e) => {
     if (M.overlayLayer) { M.map.removeLayer(M.overlayLayer); M.overlayLayer = null; }

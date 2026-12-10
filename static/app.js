@@ -440,16 +440,23 @@ function buildMap() {
     const d = L.DomUtil.create("div", "layer-panel", wrap); d.hidden = true;
     tb.onclick = () => { d.hidden = !d.hidden; tb.setAttribute("aria-expanded", String(!d.hidden)); tb.textContent = d.hidden ? "Layers ▾" : "Layers ▴"; };
     L.DomEvent.disableClickPropagation(wrap); L.DomEvent.disableScrollPropagation(wrap);
-    const utilLayers = S.layers.filter((l) => l.visible && l.name.startsWith("utilities."));
+    const utilLayers = S.layers
+      .filter((l) => l.visible && l.name.startsWith("utilities."))
+      .sort((a, b) => RX.UTIL_ORDER.indexOf(a.name) - RX.UTIL_ORDER.indexOf(b.name));
     const otherLayers = S.layers.filter((l) => l.visible && l.kind !== "raster" && !l.name.startsWith("utilities."));
+    const utilBlock = utilLayers.length ? `<details class="util-sub"><summary>Utilities (APWA / CSA S250)</summary>${utilLayers.map((l) => {
+      const col = (RX.UTIL_STYLE[l.name] || l.style || {}).color || "#555";
+      return `<label><input type="checkbox" data-layer="${l.name}"> <span class="sw" style="background:${col};display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;vertical-align:middle"></span>${esc(l.title)}${RX.layerNote(l)}</label>`;
+    }).join("")}<div class="hint" style="margin:2px 0 4px">Solid: overhead/above-ground · Dashed: underground · Dotted: abandoned</div></details>` : "";
+    const hasInfra = otherLayers.some((l) => l.name === "infra.asset");
+    const landscapeHtml = otherLayers.map((l) => {
+      const row = `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${l.kind === "event" ? ' <span class="hint">(records)</span>' : ""}${RX.layerNote(l)}</label>`;
+      return l.name === "infra.asset" ? row + utilBlock : row;
+    }).join("") + (hasInfra ? "" : utilBlock);
     d.innerHTML = `<div class="sec">Basemap</div>${Object.keys(bm).map((k, i) => `<label><input type="radio" name="bm" value="${k}" ${i === 0 ? "checked" : ""}> ${k}</label>`).join("")}
       ${S.layers.some((l) => l.kind === "raster") ? `<div class="sec">Terrain</div>${S.layers.filter((l) => l.kind === "raster").map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${RX.layerNote(l)}</label>`).join("")}` : ""}
-      ${utilLayers.length ? `<div class="sec">Utilities (APWA / CSA S250)</div>${utilLayers.map((l) => {
-        const col = (RX.UTIL_STYLE[l.name] || l.style || {}).color || "#555";
-        return `<label><input type="checkbox" data-layer="${l.name}"> <span class="sw" style="background:${col};display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:3px;vertical-align:middle"></span>${esc(l.title)}${RX.layerNote(l)}</label>`;
-      }).join("")}<div class="hint" style="margin:2px 0 4px">Solid: overhead/above-ground · Dashed: underground · Dotted: abandoned</div>` : ""}
       <div class="sec">Landscape layers</div>
-      ${otherLayers.map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${l.kind === "event" ? ' <span class="hint">(records)</span>' : ""}${RX.layerNote(l)}</label>`).join("")}
+      ${landscapeHtml}
       <div class="sec">Show layers as on</div><input type="date" id="asof" aria-label="Show landscape layers as they were on this date">
       <div class="hint" style="margin-top:4px">Blank = current.</div>`;
     d.querySelectorAll('input[name="bm"]').forEach((r) => (r.onchange = () => { Object.values(bm).forEach((b) => S.map.removeLayer(b)); bm[r.value].addTo(S.map).bringToBack(); }));
