@@ -164,13 +164,14 @@ RX.wellMarker = (ll, p, mode) => {
 RX.bindWellPopup = (layer, props) => {
   const wk = props.well_key;
   if (!wk) return false;
-  layer.bindPopup(`<div class="well-pop"><p class="hint">Loading well history…</p></div>`, { maxWidth: 360, minWidth: 290 });
+  const el = document.createElement("div");
+  el.className = "well-pop";
+  el.innerHTML = `<p class="hint">Loading well history…</p>`;
+  layer.bindPopup(el, { maxWidth: 360, minWidth: 290 });
   const render = async (popup, mode = null) => {
-    const el = popup.getElement()?.querySelector(".well-pop");
-    if (!el) return;
     let data;
     try { data = await RX.api(`/api/wells/${wk}/history`); }
-    catch (e) { el.innerHTML = `<p class="err">${RX.esc(e.message)}</p>`; return; }
+    catch (e) { el.innerHTML = `<p class="err">${RX.esc(e.message)}</p>`; popup.update(); return; }
     const sp = data.spec || {};
     const st = sp.well_status || "operational";
     const stLbl = { operational: "Operational", degraded: "Degraded / Below Target", out_of_service: "Out of Service" }[st] || st;
