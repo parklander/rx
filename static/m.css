@@ -70,3 +70,9 @@ details.el .body p { margin: 0; white-space: pre-wrap; }
 .m-cue.ok { border-left-color: #2e7d32; }
 .m-cue.cool { border-left-color: #1565c0; }
 .m-cue.hot { border-left-color: #b3261e; }
+.rx-well-pill { background: none; border: 0; }
+.rx-well-pill .pill { display: inline-flex; align-items: center; gap: 5px; background: #111; color: #fff; border: 1.5px solid #fff; border-radius: 999px; padding: 2px 8px 2px 5px; font: 700 11px/1.25 system-ui, -apple-system, sans-serif; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.6); transform: translate(-50%, -50%); }
+.rx-well-pill .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.rx-well-pill .tag { font-size: 9px; font-weight: 800; letter-spacing: .3px; padding: 0 4px; border-radius: 4px; }
+.rx-well-pill .tag.gen { background: #f59e0b; color: #111; }
+.rx-well-pill .tag.fill { background: #38bdf8; color: #111; }
