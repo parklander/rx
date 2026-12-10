@@ -25,6 +25,7 @@ import prep
 import program
 import users
 import schema
+import wells
 
 ROOT = Path(__file__).resolve().parent
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
@@ -55,6 +56,7 @@ app.include_router(prep.router)
 app.include_router(program.router)
 app.include_router(users.router)
 app.include_router(ai_nexus.router)
+app.include_router(wells.router)
 
 
 @app.get("/")
@@ -182,6 +184,8 @@ def layer_features(name: str, bbox: Optional[str] = None, known_at: Optional[dat
     for r in rows:
         r.pop("geom", None)
         r.pop("recorded", None)
+    if name in ("ops.water_source", "utilities.water"):
+        wells.enrich_rows(rows)
     return db.feature_collection(rows, geom_key="gj", id_key=id_key)
 
 

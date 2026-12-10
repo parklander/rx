@@ -136,6 +136,35 @@ h4 { margin: 16px 0 6px; font-size: 14px; }
 .rx-well-pill .tag { font-size: 9px; font-weight: 800; letter-spacing: .3px; padding: 0 4px; border-radius: 4px; }
 .rx-well-pill .tag.gen { background: #f59e0b; color: #111; }
 .rx-well-pill .tag.fill { background: #38bdf8; color: #111; }
+.rx-well-pill .tag.deg { background: #fbbf24; color: #111; }
+.rx-well-pill .tag.oos { background: #ef4444; color: #fff; }
+.rx-well-pill .gpm { color: #cbd5e1; font-weight: 600; font-size: 10px; }
+.rx-well-pill .pill.oos { border-color: #ef4444; }
+.well-pop { font-size: 12px; line-height: 1.4; max-height: 60vh; overflow-y: auto; }
+.wp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.wp-sub { color: #666; font-size: 11px; }
+.wp-badge { color: #fff; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; white-space: nowrap; }
+.wp-mon { margin: 4px 0; font-size: 11.5px; }
+.wp-kpi { background: #f3f4f6; padding: 5px 8px; border-radius: 5px; margin: 6px 0; }
+.wp-tbl { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 11px; }
+.wp-tbl th, .wp-tbl td { border-bottom: 1px solid #e5e7eb; padding: 3px 4px; text-align: left; }
+.wp-tbl th { color: #555; font-weight: 600; }
+.wp-spec { font-size: 11px; color: #444; margin: 5px 0; }
+.wp-sec { font-weight: 700; font-size: 11px; text-transform: uppercase; color: #555; margin: 8px 0 3px; }
+.wp-item { font-size: 11px; padding: 2px 0; }
+.wp-mtag { display: inline-block; font-size: 9px; font-weight: 700; text-transform: uppercase; padding: 1px 5px; border-radius: 4px; color: #fff; }
+.wp-mtag.planned { background: #2563eb; }
+.wp-mtag.open { background: #d97706; }
+.wp-mtag.done { background: #16a34a; }
+.wp-done { font-size: 10px; padding: 1px 6px; border: 1px solid #cbd5e1; background: #fff; border-radius: 4px; cursor: pointer; }
+.wp-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+.wp-btn { font-size: 11px; padding: 4px 8px; border: 1px solid #cbd5e1; background: #fff; border-radius: 5px; cursor: pointer; font-weight: 600; }
+.wp-btn.pri { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.wp-form { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px; margin-top: 8px; }
+.wp-ftitle { font-weight: 700; margin-bottom: 6px; font-size: 12px; }
+.wp-form label { display: block; font-size: 11px; margin-bottom: 5px; }
+.wp-form input, .wp-form select { width: 100%; box-sizing: border-box; font-size: 12px; padding: 3px 5px; border: 1px solid #cbd5e1; border-radius: 4px; margin-top: 2px; }
+.wp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .legend-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .chip-f { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #c9c4b8; background: #fff; border-radius: 999px; padding: 4px 10px; font-size: 13px; opacity: .5; min-height: 32px; }
 .chip-f.on { opacity: 1; border-color: #8a8478; }

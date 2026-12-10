@@ -135,24 +135,149 @@ RX.popupLines = (meta, p) => {
 // "ECCC 2026-06-15 · checked 2026-11-23" for synced layers.
 RX.layerNote = (l) => l.note ? ` <span class="hint">(${RX.esc(l.note)})</span>` : l.sync ? ` <span class="hint">(ECCC ${RX.esc((l.sync.remote_modified || "").slice(0, 10) || "?")}, checked ${l.sync.checked_at.slice(0, 10)}${l.sync.status === "failed" ? ", last check failed" : ""})</span>` : "";
 
-RX.wellMarker = (ll, name, mode) => {
-  const shortName = String(name || "Well")
+RX.wellMarker = (ll, p, mode) => {
+  const shortName = String(p.name || "Well")
     .replace(/\s*\((Overhead Fill Station|Grid Power|Generator Required)\)\s*$/i, "")
     .replace(/\s+Well$/i, "")
     .trim() || "Well";
   const isFill = mode === "fill";
   const isGen = mode === "gen";
-  const dotColor = isFill ? "#38bdf8" : (isGen ? "#f59e0b" : "#3b82f6");
-  const badge = isFill ? '<span class="tag fill">FILL</span>' : (isGen ? '<span class="tag gen">GEN</span>' : "");
+  const st = p.well_status || "operational";
+  const dotColor = st === "out_of_service" ? "#ef4444" : (isFill ? "#38bdf8" : (isGen ? "#f59e0b" : "#3b82f6"));
+  const gpmTxt = p.latest_gpm != null ? `<span class="gpm">${Math.round(p.latest_gpm)}</span>` : "";
+  const badges = [];
+  if (st === "out_of_service") badges.push('<span class="tag oos">OOS</span>');
+  else if (st === "degraded") badges.push('<span class="tag deg">LOW</span>');
+  if (isFill) badges.push('<span class="tag fill">FILL</span>');
+  else if (isGen) badges.push('<span class="tag gen">GEN</span>');
   return L.marker(ll, {
     zIndexOffset: isFill ? 600 : 500,
     icon: L.divIcon({
       className: "rx-well-pill",
-      html: `<span class="pill"><span class="dot" style="background:${dotColor}"></span>${RX.esc(shortName)}${badge}</span>`,
+      html: `<span class="pill${st === "out_of_service" ? " oos" : ""}"><span class="dot" style="background:${dotColor}"></span>${RX.esc(shortName)}${gpmTxt}${badges.join("")}</span>`,
       iconSize: [0, 0],
       iconAnchor: [0, 0],
     }),
   });
+};
+
+RX.bindWellPopup = (layer, props) => {
+  const wk = props.well_key;
+  if (!wk) return false;
+  layer.bindPopup(`<div class="well-pop"><p class="hint">Loading well history…</p></div>`, { maxWidth: 360, minWidth: 290 });
+  const render = async (popup, mode = null) => {
+    const el = popup.getElement()?.querySelector(".well-pop");
+    if (!el) return;
+    let data;
+    try { data = await RX.api(`/api/wells/${wk}/history`); }
+    catch (e) { el.innerHTML = `<p class="err">${RX.esc(e.message)}</p>`; return; }
+    const sp = data.spec || {};
+    const st = sp.well_status || "operational";
+    const stLbl = { operational: "Operational", degraded: "Degraded / Below Target", out_of_service: "Out of Service" }[st] || st;
+    const stCol = { operational: "#15803d", degraded: "#b45309", out_of_service: "#b91c1c" }[st] || "#555";
+    const pwr = sp.power_source === "Electric Grid"
+      ? (sp.gen_backup ? "Electric Grid (+ Gen Backup)" : "Electric Grid")
+      : "Generator Required";
+    const monHtml = sp.tested_this_month
+      ? `<span style="color:#15803d;font-weight:600">✓ Tested this month</span> (${RX.esc(sp.latest_monthly_on)})`
+      : `<span style="color:#b45309;font-weight:600">⚠ Not tested this month</span>${sp.latest_monthly_on ? ` · last: ${RX.esc(sp.latest_monthly_on)}` : " · no monthly log yet"}`;
+
+    const annuals = (data.tests || []).filter((t) => t.test_type === "annual_flow").slice(0, 5);
+    const monthlies = (data.tests || []).filter((t) => t.test_type === "monthly_check").slice(0, 3);
+    const maints = (data.maintenance || []).slice(0, 6);
+    const today = new Date().toISOString().slice(0, 10);
+
+    let formHtml = "";
+    if (mode === "monthly") {
+      formHtml = `<form class="wp-form" id="wp-f">
+        <div class="wp-ftitle">Log Monthly Readiness Check</div>
+        <div class="wp-row"><label>Date <input name="tested_on" type="date" value="${today}" required></label>
+        <label>Status <select name="status"><option value="operational">Operational</option><option value="degraded">Degraded</option><option value="out_of_service">Out of Service</option></select></label></div>
+        <label>Notes <input name="notes" placeholder="Pump ran OK, access clear, breaker/gen tested…"></label>
+        <div class="wp-btns"><button type="submit" class="wp-btn pri">Save Check</button><button type="button" class="wp-btn" data-act="cancel">Cancel</button></div>
+      </form>`;
+    } else if (mode === "annual") {
+      formHtml = `<form class="wp-form" id="wp-f">
+        <div class="wp-ftitle">Log Annual Pump Test</div>
+        <div class="wp-row"><label>Date <input name="tested_on" type="date" value="${today}" required></label>
+        <label>Pump Rate (GPM) <input name="pump_rate_gpm" type="number" step="0.1" required></label></div>
+        <div class="wp-row"><label>Static WL (ft) <input name="static_wl_ft" type="number" step="0.01"></label>
+        <label>Pumping WL (ft) <input name="pumping_wl_ft" type="number" step="0.01"></label></div>
+        <div class="wp-row"><label>Spec. Cap (gal/ft) <input name="specific_capacity" type="number" step="0.1"></label>
+        <label>Status <select name="status"><option value="operational">Operational</option><option value="degraded">Degraded</option><option value="out_of_service">Out of Service</option></select></label></div>
+        <label>Notes <input name="notes" placeholder="Mineral build-up, drop pipe, recommendations…"></label>
+        <div class="wp-btns"><button type="submit" class="wp-btn pri">Save Test</button><button type="button" class="wp-btn" data-act="cancel">Cancel</button></div>
+      </form>`;
+    } else if (mode === "maint") {
+      formHtml = `<form class="wp-form" id="wp-f">
+        <div class="wp-ftitle">Log Maintenance / Rehab</div>
+        <div class="wp-row"><label>Type <select name="kind"><option value="repair">Repair</option><option value="acidization">Acidization</option><option value="pump_upgrade">Pump upgrade</option><option value="electrical">Electrical</option><option value="preventive">Preventive</option><option value="winterize">Winterize</option><option value="other">Other</option></select></label>
+        <label>Status <select name="status"><option value="open">Open</option><option value="planned">Planned</option><option value="done">Done</option></select></label></div>
+        <label>Summary <input name="summary" required placeholder="e.g. Acid wash submersible / replace breaker"></label>
+        <label>Notes <input name="notes" placeholder="Optional details…"></label>
+        <div class="wp-btns"><button type="submit" class="wp-btn pri">Save</button><button type="button" class="wp-btn" data-act="cancel">Cancel</button></div>
+      </form>`;
+    }
+
+    el.innerHTML = `
+      <div class="wp-head">
+        <div><b>${RX.esc(sp.display_name || props.name)}</b><div class="wp-sub">${RX.esc(pwr)}${props.seasonal_note && props.seasonal_note.includes("MGRS") ? " · " + RX.esc((props.seasonal_note.match(/MGRS\s+[0-9A-Z ]+/) || [""])[0].trim()) : ""}</div></div>
+        <span class="wp-badge" style="background:${stCol}">${RX.esc(stLbl)}</span>
+      </div>
+      <div class="wp-mon">${monHtml}</div>
+      ${sp.latest_gpm != null ? `<div class="wp-kpi"><b>${Math.round(sp.latest_gpm)} US GPM</b> (${sp.latest_lpm} L/min) <span class="wp-sub">· latest annual test ${RX.esc(sp.latest_annual_on || "")}</span></div>` : ""}
+      ${annuals.length ? `<table class="wp-tbl"><thead><tr><th>Year</th><th>GPM</th><th>Static</th><th>Pump</th><th>SC</th></tr></thead><tbody>
+        ${annuals.map((t) => `<tr><td>${RX.esc((t.tested_on || "").slice(0, 4))}</td><td><b>${t.pump_rate_gpm ?? "—"}</b></td><td>${t.static_wl_ft ?? "—"} ft</td><td>${t.pumping_wl_ft ?? "—"} ft</td><td>${t.specific_capacity ?? "—"}</td></tr>`).join("")}
+      </tbody></table>` : ""}
+      ${sp.pump_model ? `<div class="wp-spec"><b>Pump:</b> ${RX.esc(sp.pump_model)}${sp.factory_rate ? " (factory " + RX.esc(sp.factory_rate) + ")" : ""}${sp.total_depth_ft ? ` · TD ${sp.total_depth_ft} ft · Set ${sp.pump_set_ft} ft` : ""}</div>` : ""}
+      ${monthlies.length ? `<div class="wp-sec">Recent monthly checks</div>${monthlies.map((m) => `<div class="wp-item"><b>${RX.esc(m.tested_on)}</b> · ${RX.esc(m.status)}${m.notes ? " — " + RX.esc(m.notes) : ""}</div>`).join("")}` : ""}
+      ${maints.length ? `<div class="wp-sec">Maintenance &amp; rehab</div>${maints.map((m) => `<div class="wp-item">
+        <span class="wp-mtag ${m.status}">${RX.esc(m.status)}</span> <b>${RX.esc(m.summary)}</b> <span class="wp-sub">(${RX.esc((m.event_date || "").slice(0, 10))})</span>
+        ${m.status !== "done" ? ` <button type="button" class="wp-done" data-mid="${m.id}">Mark done</button>` : ""}
+      </div>`).join("")}` : ""}
+      ${formHtml || `<div class="wp-btns" style="margin-top:8px">
+        <button type="button" class="wp-btn" data-act="monthly">+ Monthly check</button>
+        <button type="button" class="wp-btn" data-act="annual">+ Flow test</button>
+        <button type="button" class="wp-btn" data-act="maint">+ Maintenance</button>
+      </div>`}
+    `;
+
+    el.querySelectorAll("button[data-act]").forEach((b) => {
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        const act = b.dataset.act;
+        render(popup, act === "cancel" ? null : act);
+      };
+    });
+    el.querySelectorAll("button[data-mid]").forEach((b) => {
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        try {
+          await RX.api(`/api/wells/maintenance/${b.dataset.mid}`, { method: "PATCH", body: { status: "done" } });
+          render(popup, null);
+        } catch (e) { alert(e.message); }
+      };
+    });
+    const form = el.querySelector("#wp-f");
+    if (form) {
+      form.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const fd = Object.fromEntries(new FormData(form).entries());
+        try {
+          if (mode === "maint") {
+            await RX.api(`/api/wells/${wk}/maintenance`, { method: "POST", body: fd });
+          } else {
+            fd.test_type = mode === "annual" ? "annual_flow" : "monthly_check";
+            await RX.api(`/api/wells/${wk}/tests`, { method: "POST", body: fd });
+          }
+          render(popup, null);
+        } catch (e) { alert(e.message); }
+      };
+    }
+    popup.update();
+  };
+  layer.on("popupopen", (e) => render(e.popup, null));
+  return true;
 };
 
 RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
@@ -162,12 +287,12 @@ RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
     const p = f.properties || {};
     if (meta.name === "ops.water_source" && ["fill_point", "well_grid", "well_generator"].includes(p.kind)) {
       const mode = p.kind === "fill_point" ? "fill" : (p.kind === "well_generator" ? "gen" : "grid");
-      return RX.wellMarker(ll, p.name, mode);
+      return RX.wellMarker(ll, p, mode);
     }
     if (meta.name.startsWith("utilities.")) {
       if (["overhead_fill_station", "range_well_grid", "range_well_generator"].includes(p.subtype)) {
         const mode = p.subtype === "overhead_fill_station" ? "fill" : (p.subtype === "range_well_generator" ? "gen" : "grid");
-        return RX.wellMarker(ll, p.name, mode);
+        return RX.wellMarker(ll, p, mode);
       }
       const aban = p.status === "abandoned";
       const high = p.vulnerability === "high" || p.subtype === "fire_hydrant";
@@ -185,6 +310,9 @@ RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
   },
   onEachFeature: (f, l) => {
     const p = f.properties;
+    if ((meta.name === "ops.water_source" || meta.name === "utilities.water") && p.well_key && RX.bindWellPopup(l, p)) {
+      return;
+    }
     const name = p.name || p.species || p.fuel_class || p.plot_code || p.kind || meta.title;
     const custom = RX.popupLines(meta, p);
     const bits = custom != null ? custom : Object.entries(p).filter(([k, v]) => v !== null && v !== "" && !["feature_id", "row_id", "valid", "release_id", "changed_by", "source_event", "id", "event_id", "recorded_by", "recorded_at"].includes(k))
