@@ -124,6 +124,7 @@ h4 { margin: 16px 0 6px; font-size: 14px; }
 
 @media (max-width: 900px) {
   .ws { grid-template-columns: 1fr; grid-template-rows: 45vh auto; height: auto; }
+  .ws .layer-panel { max-height: calc(45vh - 76px); }
   .side { min-height: 60vh; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -214,6 +215,7 @@ h4 { margin: 16px 0 6px; font-size: 14px; }
 .map-slot { height: 100%; min-height: 300px; }
 .map-slot #map { height: 100%; }
 .map-slot.small { height: 320px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 10px 0 16px; }
+.map-slot.small .layer-panel { max-height: 235px; }
 
 .ef { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
 .ff { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
