@@ -113,6 +113,7 @@ function buildLayerPanel() {
   d.innerHTML = `<div class="sec">Basemap</div>${Object.keys(bm).map((k, i) => `<label><input type="radio" name="bm" value="${k}" ${i === 0 ? "checked" : ""}> ${k}</label>`).join("")}
     <div class="sec">Plan</div><label><input type="checkbox" id="ov" > Values in unit + contingency</label>
     ${M.layers.some((l) => l.kind === "raster") ? `<div class="sec">Terrain</div>${M.layers.filter((l) => l.kind === "raster").map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}</label>`).join("")}` : ""}
+    <div class="sec">Live weather</div><label><input type="checkbox" id="mlivewx"> Crew stations (WS90 · fwx)</label>
     <div class="sec">Landscape</div>${landscapeHtml}`;
   d.querySelectorAll('input[name="bm"]').forEach((r) => (r.onchange = () => { Object.values(bm).forEach((x) => M.map.removeLayer(x)); bm[r.value].addTo(M.map).bringToBack(); }));
   d.querySelector("#ov").onchange = (e) => {
@@ -124,6 +125,14 @@ function buildLayerPanel() {
         onEachFeature: (f, l) => { const p = f.properties; l.bindPopup(`<b>${esc(p.name || p.species || p.kind || p.layer)}</b><br>${esc(p.layer)} · ${p.zone}`); },
       }).addTo(M.map);
     }
+  };
+  d.querySelector("#mlivewx").onchange = async (e) => {
+    if (M.liveWxLayer) { M.map.removeLayer(M.liveWxLayer); M.liveWxLayer = null; }
+    if (!e.target.checked) return;
+    try {
+      const data = await RX.api("/api/weather/live?src=CREW");
+      M.liveWxLayer = RX.liveWxLayer(data).addTo(M.map);
+    } catch (_) { e.target.checked = false; alert("Live weather needs a connection."); }
   };
   d.querySelectorAll("input[data-layer]").forEach((c) => (c.onchange = async () => {
     const n = c.dataset.layer;
@@ -218,8 +227,9 @@ function renderPanel() {
         <div class="body">${Forms.view(d.fields, e && e.content)}</div></details>`;
     }).join("");
   } else if (M.tab === "burn") {
-    el.innerHTML = p.burn_days.map((b) => `<div class="feat"><span class="lbl"><b>${b.burn_date}</b></span><span class="badge ${b.decision === "go" ? "approved" : b.decision === "no_go" ? "cancelled" : "draft"}">${b.decision.replace("_", "-")}</span></div>`).join("")
-      || '<p class="hint">No burn days yet.</p>';
+    el.innerHTML = `<div id="m-livewx"></div>` + (p.burn_days.map((b) => `<div class="feat"><span class="lbl"><b>${b.burn_date}</b></span><span class="badge ${b.decision === "go" ? "approved" : b.decision === "no_go" ? "cancelled" : "draft"}">${b.decision.replace("_", "-")}</span></div>`).join("")
+      || '<p class="hint">No burn days yet.</p>');
+    RX.renderLiveWxCard(document.getElementById("m-livewx"), p.id);
   }
 }
 

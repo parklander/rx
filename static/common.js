@@ -344,6 +344,121 @@ RX.rasterLayer = (meta) => L.tileLayer(meta.tiles, { opacity: (meta.style || {})
   minNativeZoom: meta.min_zoom, maxNativeZoom: meta.native_zoom, bounds: meta.bounds, zIndex: 250,
   attribution: "Terrain: NRCan HRDEM / MRDEM; GEM-15 by Google (CC-BY 4.0)" });
 
+// Live crew weather stations from fwx.rtams.ca (e.g. WS90)
+RX.liveWxLayer = (data) => {
+  const grp = L.layerGroup();
+  for (const s of (data.stations || [])) {
+    if (s.lat == null || s.lon == null) continue;
+    const dotCol = s.stale ? "#f59e0b" : "#22c55e";
+    const tStr = s.temp_c != null ? `${s.temp_c.toFixed(1)}°C` : "—";
+    const rhStr = s.rh_pct != null ? `${Math.round(s.rh_pct)}%` : "";
+    const wStr = s.wind_kmh != null ? `${s.wind_compass ? s.wind_compass + " " : ""}${Math.round(s.wind_kmh)} km/h` : "";
+    const m = L.marker([s.lat, s.lon], {
+      zIndexOffset: 700,
+      icon: L.divIcon({
+        className: "rx-wx-pill",
+        html: `<span class="pill${s.stale ? " stale" : ""}"><span class="dot" style="background:${dotCol}"></span><b>${RX.esc(s.name)}</b> <span class="wxv">${RX.esc([tStr, rhStr, wStr].filter(Boolean).join(" · "))}</span></span>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      }),
+    });
+    const el = document.createElement("div");
+    el.className = "well-pop";
+    const ageTxt = s.age_min != null ? `${Math.round(s.age_min)} min ago` : "";
+    const baseHtml = `
+      <div class="wp-head">
+        <div><b>${RX.esc(s.name)}</b> <span class="wp-sub">(${RX.esc(s.owner || s.src || "CREW")})</span><div class="wp-sub">Live via <a href="https://fwx.rtams.ca" target="_blank" rel="noopener">fwx.rtams.ca</a>${ageTxt ? " · " + RX.esc(ageTxt) : ""}</div></div>
+        <span class="wp-badge" style="background:${s.stale ? "#b45309" : "#15803d"}">${s.stale ? "Stale" : "Live"}</span>
+      </div>
+      <div class="wp-kpi">
+        <b>${tStr}</b> · RH <b>${rhStr || "—"}</b> · Wind <b>${s.wind_kmh != null ? s.wind_kmh.toFixed(1) : "—"} km/h</b>${s.gust_kmh != null ? ` (gust ${s.gust_kmh.toFixed(1)})` : ""} ${s.wind_dir_deg != null ? `from <b>${s.wind_compass} (${Math.round(s.wind_dir_deg)}°)</b>` : ""}
+        ${s.precip_mm != null ? `<div class="wp-sub">Rain (1 h): ${s.precip_mm} mm</div>` : ""}
+      </div>
+      <div class="wx-hist"><span class="wp-sub">Loading 24 h trend…</span></div>`;
+    el.innerHTML = baseHtml;
+    m.bindPopup(el, { maxWidth: 340, minWidth: 260 });
+    m.on("popupopen", async (ev) => {
+      const hbox = el.querySelector(".wx-hist");
+      if (!hbox) return;
+      try {
+        const h = await RX.api(`/api/weather/live/${encodeURIComponent(s.id)}/history`);
+        const pts = (h.readings || h.history || h.obs || (Array.isArray(h) ? h : [])).slice(-6).reverse();
+        if (!pts.length) { hbox.innerHTML = ""; ev.popup.update(); return; }
+        hbox.innerHTML = `<div class="wp-sec">Recent readings</div><table class="wp-tbl"><thead><tr><th>Time</th><th>Temp</th><th>RH</th><th>Wind</th><th>Dir</th></tr></thead><tbody>
+          ${pts.map((r) => {
+            const tm = String(r.t || r.time || "").slice(11, 16);
+            const tp = r.temp ?? r.temp_c;
+            const rh = r.rh ?? r.rh_pct;
+            const ws = r.ws ?? r.wind_kmh;
+            const wd = r.wd ?? r.wind_dir_deg;
+            return `<tr><td>${RX.esc(tm)}Z</td><td>${tp != null ? Number(tp).toFixed(1) + "°" : "—"}</td><td>${rh != null ? Math.round(rh) + "%" : "—"}</td><td>${ws != null ? Math.round(ws) : "—"}</td><td>${wd != null ? RX.compassName(wd) : "—"}</td></tr>`;
+          }).join("")}
+        </tbody></table>`;
+      } catch (_) {
+        hbox.innerHTML = "";
+      }
+      ev.popup.update();
+    });
+    grp.addLayer(m);
+  }
+  return grp;
+};
+
+RX.renderLiveWxCard = async (container, pid, opts = {}) => {
+  if (!container) return;
+  container.innerHTML = `<div class="wx-card"><span class="hint">Fetching live WS90 weather from fwx.rtams.ca…</span></div>`;
+  let res;
+  try { res = await RX.api(`/api/plans/${pid}/live-wx-check`); }
+  catch (e) { container.innerHTML = `<div class="wx-card"><span class="hint">Live weather unavailable (${RX.esc(e.message)}).</span></div>`; return; }
+  const sts = res.stations || [];
+  if (!sts.length) {
+    container.innerHTML = `<div class="wx-card"><span class="hint">No active crew weather stations currently reporting on fwx.rtams.ca.</span></div>`;
+    return;
+  }
+  const s = sts[0];
+  const badgeCol = !s.has_rx ? "#475569" : (s.in_rx ? "#15803d" : "#b91c1c");
+  const badgeTxt = !s.has_rx ? "LIVE" : (s.in_rx ? "IN PRESCRIPTION" : "OUT OF PRESCRIPTION");
+  const checkBy = {};
+  (s.checks || []).forEach((c) => (checkBy[c.param] = c));
+  const pill = (lbl, val, param) => {
+    const c = checkBy[param];
+    const cls = c ? (c.ok ? "ok" : "bad") : "";
+    const rng = c ? ` (Rx: ${c.low ?? "—"}–${c.high ?? "—"})` : "";
+    return `<span class="wx-stat ${cls}" title="${RX.esc(lbl + rng)}"><small>${RX.esc(lbl)}</small><b>${RX.esc(val)}</b></span>`;
+  };
+  const vTxt = s.matched_variants?.length
+    ? `Matches variant: <b>${s.matched_variants.map((v) => RX.esc(v.name)).join(", ")}</b>`
+    : (s.has_rx && s.fails?.some((f) => f.includes("variant")) ? `<span style="color:#b91c1c">Wind direction outside approved ignition variants</span>` : "");
+
+  container.innerHTML = `<div class="wx-card">
+    <div class="wp-head">
+      <div><b>Live Crew Weather · ${RX.esc(s.name)}</b> <span class="wp-sub">(${RX.esc(s.owner || "CREW")}${s.age_min != null ? ` · ${Math.round(s.age_min)} min ago` : ""})</span></div>
+      <span class="wp-badge" style="background:${badgeCol}">${badgeTxt}</span>
+    </div>
+    <div class="wx-grid">
+      ${pill("Temp", s.temp_c != null ? s.temp_c.toFixed(1) + " °C" : "—", "temp_c")}
+      ${pill("RH", s.rh_pct != null ? Math.round(s.rh_pct) + " %" : "—", "rh_pct")}
+      ${pill("Wind", s.wind_kmh != null ? s.wind_kmh.toFixed(1) + " km/h" : "—", "wind_kmh")}
+      ${pill("Gust", s.gust_kmh != null ? s.gust_kmh.toFixed(1) + " km/h" : "—", "gust_kmh")}
+      ${pill("Dir", s.wind_dir_deg != null ? `${s.wind_compass} (${Math.round(s.wind_dir_deg)}°)` : "—", "wind_dir_deg")}
+      ${pill("Rain 1h", s.precip_mm != null ? s.precip_mm + " mm" : "—", "precip_mm")}
+    </div>
+    ${vTxt ? `<div class="wp-sub" style="margin-top:4px">${vTxt}</div>` : ""}
+    ${s.fails?.length ? `<div class="wp-sub" style="color:#b91c1c;margin-top:3px">Out of bounds: ${RX.esc(s.fails.join(" · "))}</div>` : ""}
+    <div class="wp-btns" style="margin-top:7px">
+      <button type="button" class="wp-btn" data-wxact="refresh">Refresh</button>
+      ${opts.onRecord ? `<button type="button" class="wp-btn pri" data-wxact="record">Record live obs to burn day</button>` : ""}
+      ${opts.onCopyTestFire ? `<button type="button" class="wp-btn" data-wxact="copytf">Copy to test fire</button>` : ""}
+    </div>
+  </div>`;
+  const rbtn = container.querySelector('[data-wxact="refresh"]');
+  if (rbtn) rbtn.onclick = () => RX.renderLiveWxCard(container, pid, opts);
+  const recBtn = container.querySelector('[data-wxact="record"]');
+  if (recBtn && opts.onRecord) recBtn.onclick = () => opts.onRecord(s);
+  const tfBtn = container.querySelector('[data-wxact="copytf"]');
+  if (tfBtn && opts.onCopyTestFire) tfBtn.onclick = () => opts.onCopyTestFire(s);
+};
+
 // A staging copy says so on every page, so it can't be mistaken for the live site.
 if (location.hostname.startsWith("staging.")) {
   document.title = "STAGING · " + document.title;

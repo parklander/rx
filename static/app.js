@@ -455,12 +455,15 @@ function buildMap() {
     }).join("") + (hasInfra ? "" : utilBlock);
     d.innerHTML = `<div class="sec">Basemap</div>${Object.keys(bm).map((k, i) => `<label><input type="radio" name="bm" value="${k}" ${i === 0 ? "checked" : ""}> ${k}</label>`).join("")}
       ${S.layers.some((l) => l.kind === "raster") ? `<div class="sec">Terrain</div>${S.layers.filter((l) => l.kind === "raster").map((l) => `<label><input type="checkbox" data-layer="${l.name}"> ${esc(l.title)}${RX.layerNote(l)}</label>`).join("")}` : ""}
+      <div class="sec">Live weather</div>
+      <label><input type="checkbox" id="livewx-cb"> Crew stations (WS90 · fwx)</label>
       <div class="sec">Landscape layers</div>
       ${landscapeHtml}
       <div class="sec">Show layers as on</div><input type="date" id="asof" aria-label="Show landscape layers as they were on this date">
       <div class="hint" style="margin-top:4px">Blank = current.</div>`;
     d.querySelectorAll('input[name="bm"]').forEach((r) => (r.onchange = () => { Object.values(bm).forEach((b) => S.map.removeLayer(b)); bm[r.value].addTo(S.map).bringToBack(); }));
     d.querySelectorAll("input[data-layer]").forEach((c) => (c.onchange = () => toggleLandscape(c.dataset.layer, c.checked)));
+    d.querySelector("#livewx-cb").onchange = (e) => toggleLiveWx(e.target.checked);
     d.querySelector("#asof").onchange = (e) => { S.asOf = e.target.value; Object.keys(S.landscape).forEach((n) => toggleLandscape(n, true)); };
     return wrap;
   };
@@ -492,6 +495,21 @@ async function toggleLandscape(name, on) {
   if (S.landscape[name]) { S.map.removeLayer(S.landscape[name]); delete S.landscape[name]; }
   S.landscape[name] = RX.landscapeLayer(meta, fc).addTo(S.map);
   if (S.planLayer) S.planLayer.bringToFront();
+}
+
+async function toggleLiveWx(on) {
+  if (S._liveWxTimer) { clearInterval(S._liveWxTimer); S._liveWxTimer = null; }
+  if (S.liveWxLayer) { S.map.removeLayer(S.liveWxLayer); S.liveWxLayer = null; }
+  if (!on) return;
+  const load = async () => {
+    try {
+      const data = await RX.api("/api/weather/live?src=CREW");
+      if (S.liveWxLayer) S.map.removeLayer(S.liveWxLayer);
+      S.liveWxLayer = RX.liveWxLayer(data).addTo(S.map);
+    } catch (e) { toast(e.message, true); }
+  };
+  await load();
+  S._liveWxTimer = setInterval(load, 60000);
 }
 
 function drawPlanFeatures() {
@@ -712,7 +730,12 @@ async function openBurnDay(id) {
   const fc = bd.forecast;
   const cls = !fc ? "" : fc.verdict.startsWith("GO") ? "go" : fc.verdict.startsWith("PARTIAL") ? "part" : "no";
   const v = S.plan.variants;
+  const obs = bd.observed_wx;
+  const obsHtml = obs ? `<div class="ok-note" style="margin:6px 0"><b>Recorded live obs (${esc(obs.station || "WS90")} · ${esc((obs.t || "").slice(0, 16).replace("T", " "))}Z):</b>
+    ${obs.temp_c != null ? obs.temp_c + "°C" : "—"} · RH ${obs.rh_pct ?? "—"}% · Wind ${obs.wind_kmh ?? "—"} km/h${obs.gust_kmh != null ? ` (gust ${obs.gust_kmh})` : ""} ${obs.wind_compass ? `from ${esc(obs.wind_compass)} (${obs.wind_dir_deg}°)` : ""}</div>` : "";
   document.getElementById("bdv").innerHTML = `<h4>Burn day ${bd.burn_date}</h4>
+    <div id="bd-livewx"></div>
+    ${obsHtml}
     <div class="row-actions">${can("planner") ? '<button class="btn" id="fx">Get burn-day forecast</button>' : ""}<span class="hint">${fc ? `${esc(fc.source)} · ${esc(fc.stage)} · issued ${fc.issued_at.slice(0, 16).replace("T", " ")}` : "No forecast frozen yet."}</span></div>
     ${fc ? `<div class="verdict ${cls}" style="margin-top:8px">${esc(fc.verdict)}</div>
       <div class="hours" aria-label="Hourly check 06:00 to 21:00">${fc.hours.map((h) => `<div class="${h.ok_for_variant ? "go" : "no"} ${h.ignition_period ? "ign" : ""}" title="${h.hour}:00 · ${h.temp_c}°C ${h.rh_pct}% ${h.wind_kmh} km/h from ${h.wind_dir_deg}°${h.fails.length ? " · " + h.fails.join("; ") : ""}">${h.hour}</div>`).join("")}</div>
@@ -751,6 +774,22 @@ async function openBurnDay(id) {
   const n = document.getElementById("bdno"); if (n) n.onclick = save("no_go");
   const fx = document.getElementById("fx");
   if (fx) fx.onclick = async () => { fx.disabled = true; fx.textContent = "Fetching…"; await call(() => RX.api(`/api/burn-days/${id}/forecast`, { method: "POST", body: {} })).finally(() => (fx.disabled = false)); openBurnDay(id); };
+  RX.renderLiveWxCard(document.getElementById("bd-livewx"), S.plan.id, {
+    onRecord: can("planner") ? async (s) => {
+      const snap = { station: s.name, id: s.id, t: s.t, temp_c: s.temp_c, rh_pct: s.rh_pct, wind_kmh: s.wind_kmh, gust_kmh: s.gust_kmh, wind_dir_deg: s.wind_dir_deg, wind_compass: s.wind_compass, precip_mm: s.precip_mm, in_rx: s.in_rx };
+      await call(() => RX.api(`/api/burn-days/${id}`, { method: "PUT", body: { observed_wx: snap } }));
+      toast(`Recorded live ${s.name} weather to burn day`);
+      openBurnDay(id);
+    } : null,
+    onCopyTestFire: can("planner") ? (s) => {
+      const tf = document.getElementById("bdtf");
+      if (!tf) return;
+      const wx = `${s.name} ${String(s.t || "").slice(11, 16)}Z: ${s.temp_c ?? "—"}°C, RH ${s.rh_pct ?? "—"}%, ${s.wind_compass || ""} ${s.wind_kmh ?? "—"} km/h (gust ${s.gust_kmh ?? "—"})`;
+      tf.value = tf.value ? `${tf.value} | ${wx}` : wx;
+      tf.focus();
+      toast("Copied live WS90 weather to Test fire result");
+    } : null,
+  });
 }
 
 // Versions

@@ -105,3 +105,16 @@ details.el .body p { margin: 0; white-space: pre-wrap; }
 .wp-form label { display: block; font-size: 11px; margin-bottom: 5px; }
 .wp-form input, .wp-form select { width: 100%; box-sizing: border-box; font-size: 12px; padding: 3px 5px; border: 1px solid #cbd5e1; border-radius: 4px; margin-top: 2px; }
 .wp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.rx-wx-pill { background: none; border: 0; }
+.rx-wx-pill .pill { display: inline-flex; align-items: center; gap: 5px; background: #0f172a; color: #fff; border: 1.5px solid #22c55e; border-radius: 999px; padding: 3px 9px 3px 6px; font: 600 11px/1.25 system-ui, -apple-system, sans-serif; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.55); transform: translate(-50%, -50%); }
+.rx-wx-pill .pill.stale { border-color: #f59e0b; }
+.rx-wx-pill .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.rx-wx-pill .wxv { color: #e2e8f0; font-weight: 500; }
+.wx-card { background: #f8fafc; border: 1px solid #ddd; border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.wx-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.wx-stat { display: inline-flex; flex-direction: column; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 8px; min-width: 64px; }
+.wx-stat small { font-size: 10px; color: #64748b; text-transform: uppercase; }
+.wx-stat b { font-size: 13px; color: #0f172a; }
+.wx-stat.ok { border-color: #16a34a; background: #f0fdf4; }
+.wx-stat.bad { border-color: #dc2626; background: #fef2f2; }
+.wx-stat.bad b { color: #b91c1c; }
