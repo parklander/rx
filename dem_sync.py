@@ -9,7 +9,7 @@ Steps:
    catalogue, plus each file's HTTP headers. Compare with the version currently in use.
 2. Read only the area needed, straight from NRCan's Cloud Optimized GeoTIFFs (no national download),
    at the coarsest overview that is still finer than the output resolution.
-3. Build one grid in NAD83(CSRS) / UTM 14N (EPSG:2957) at RX_DEM_RES metres (default 5). Lidar (HRDEM) is
+3. Build one grid in NAD83(CSRS) / UTM 14N (EPSG:3158) at RX_DEM_RES metres (default 5). Lidar (HRDEM) is
    used wherever it exists; MRDEM fills the gaps. Band 2 records which source each cell came from.
 4. Save it as a new versioned COG under RX_SOURCE_DIR/nrcan_dem, mark it current, keep the one before it.
 5. Log every check in meta.source_sync.
@@ -52,7 +52,7 @@ SOURCES = [{"collection": "hrdem-mosaic-2m", "asset": "dtm", "title": "HRDEM Mos
            *[{"collection": "gem-15", "url": u, "title": "GEM-15 15 m (Google, experimental)", "vertical": "EGM96"} for u in GEM_URLS],
            {"collection": "mrdem-30", "asset": "dtm", "title": "MRDEM 30 m", "vertical": "CGVD2013"}]
 MRDEM_FALLBACK = "https://datacube-prod-data-public.s3.amazonaws.com/store/elevation/mrdem/mrdem-30/mrdem-30-dtm.tif"
-DST_CRS = "EPSG:2957"
+DST_CRS = "EPSG:3158"  # NAD83(CSRS) / UTM 14N. (EPSG:2957 is UTM 13N, wrong zone for Shilo.)
 RES = float(os.environ.get("RX_DEM_RES", "5"))
 BBOX = [float(v) for v in os.environ.get("RX_DEM_BBOX", "-99.95,49.55,-99.30,49.92").split(",")]
 OUT_DIR = Path(os.environ.get("RX_SOURCE_DIR", "/var/lib/rx/sources")) / SOURCE
