@@ -1,7 +1,7 @@
 """Import a land-cover shapefile/GeoPackage/zip into `fuels.fuel_class` with CFB Shilo FBP crosswalk.
 
 Usage:
-    python manage.py import-fuels Dillon_2025_landcover.zip [--release "Fuels 2025 (Dillon Sentinel-2)"] [--min-ha 0.05] [--simplify-m 4] [--dry-run]
+    python manage.py import-fuels Dillon_2025_landcover.zip [--release "Fuels 2025 (Dillon Sentinel-2)"] [--min-ha 0.05] [--simplify-m 4] [--src-crs EPSG:3158] [--dry-run]
 
 Explodes giant dissolved multipolygons into individual stand polygons so PostGIS GIST indexing
 and Leaflet rendering stay fast, applies light UTM simplification (removing 10 m Sentinel
@@ -59,6 +59,33 @@ def _iter_polygons(geom):
             yield from _iter_polygons(g)
 
 
+# Areas, sliver filtering and simplification are done in metres on this grid. Shilo is in UTM zone 14.
+MEASURE_CRS = CRS.from_epsg(3158)  # NAD83(CSRS) / UTM 14N
+
+
+def _source_crs(file_crs, override, name: str) -> CRS:
+    """The file's own CRS; `override` only when the file has none. Never guess: a wrong guess puts every
+    polygon in the wrong place (or the wrong zone) without any error."""
+    if file_crs:
+        return CRS.from_user_input(file_crs)
+    if override:
+        return CRS.from_user_input(override)
+    raise ValueError(
+        f"{name} has no coordinate system (a shapefile needs its .prj file). Add the .prj to the zip, "
+        "export it again as a GeoPackage, or give the CRS with --src-crs (for example EPSG:3158 or EPSG:26914)."
+    )
+
+
+def _measure_crs(src: CRS) -> CRS:
+    """Use the source grid if it is already a metric Transverse Mercator (UTM, MTM) grid, else UTM 14N.
+    Geographic and Web Mercator sources would give wrong areas (Web Mercator about 2.4x at Shilo)."""
+    op = src.coordinate_operation
+    if src.is_projected and op is not None and op.method_name.startswith("Transverse Mercator") \
+            and all(a.unit_name in ("metre", "meter") for a in src.axis_info):
+        return src
+    return MEASURE_CRS
+
+
 def _open_vector(path: Path, tmpdir: str) -> Path:
     if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as zf:
@@ -86,6 +113,7 @@ def import_file(
     dry_run: bool = False,
     who: str = "import-fuels",
     open_db: bool = False,
+    src_crs=None,
 ) -> dict:
     src_path = Path(src_path)
     if not src_path.exists():
@@ -97,8 +125,8 @@ def import_file(
     with tempfile.TemporaryDirectory() as tmp:
         vec_path = _open_vector(src_path, tmp)
         info = pyogrio.read_info(vec_path)
-        src_crs = CRS.from_user_input(info["crs"]) if info.get("crs") else CRS.from_epsg(2957)
-        utm_crs = src_crs if src_crs.is_projected else CRS.from_epsg(2957)
+        src_crs = _source_crs(info.get("crs"), src_crs, vec_path.name)
+        utm_crs = _measure_crs(src_crs)
         to_utm = None if src_crs == utm_crs else Transformer.from_crs(src_crs, utm_crs, always_xy=True).transform
         to_wgs = Transformer.from_crs(utm_crs, CRS.from_epsg(4326), always_xy=True).transform
 
@@ -207,6 +235,7 @@ def main(argv=None):
     ap.add_argument("--skip-nonfuel", action="store_true", help="Exclude Bare_Soil, Roadway_Bare_Soil, and Water")
     ap.add_argument("--replace-source", action="store_true", help="Retire existing current features with the same source before loading")
     ap.add_argument("--dry-run", action="store_true", help="Inspect counts and hectares without writing to PostgreSQL")
+    ap.add_argument("--src-crs", help="CRS to use only if the file has none, e.g. EPSG:3158 (the import stops otherwise)")
     args = ap.parse_args(argv)
 
     res = import_file(
@@ -221,6 +250,7 @@ def main(argv=None):
         replace_source=args.replace_source,
         dry_run=args.dry_run,
         open_db=True,
+        src_crs=args.src_crs,
     )
     print(f"Prepared {res['total_polygons']} stand polygons (dropped {res['dropped_slivers']} slivers < {args.min_ha} ha):")
     for c in res["classes"]:

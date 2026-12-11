@@ -7,7 +7,7 @@ create table if not exists meta.raster_version (
   path        text not null,                   -- file on the server
   sha256      text not null,
   res_m       numeric not null,
-  crs         text not null,                   -- e.g. EPSG:2957 (NAD83(CSRS) / UTM 14N)
+  crs         text not null,                   -- e.g. EPSG:3158 (NAD83(CSRS) / UTM 14N)
   vertical    text,                            -- e.g. CGVD2013
   bounds      geometry(Polygon, 4326) not null,
   sources     jsonb not null,                  -- [{collection, item, updated, href, share_pct}]

@@ -284,7 +284,7 @@ slope and aspect from it. A systemd timer checks every Monday at about 04:47.
 1. **Check**: NRCan's STAC catalogue (item date) and each file's HTTP headers, plus the area and resolution,
    make a fingerprint. If it matches the current version, nothing is read.
 2. **Build**: only the area is read, straight from the Cloud Optimized GeoTIFFs at the coarsest overview finer
-   than 5 m, into EPSG:2957 (NAD83(CSRS) / UTM 14N), tile by tile. The area is `RX_DEM_BBOX` (default the RTA)
+   than 5 m, into EPSG:3158 (NAD83(CSRS) / UTM 14N), tile by tile. The area is `RX_DEM_BBOX` (default the RTA)
    widened to every burn block and contingency area, so a block outside it causes a rebuild.
 3. **Version**: saved as a COG under `/var/lib/rx/sources/nrcan_dem/`, recorded in `meta.raster_version` and
    marked current; the previous file is kept, older ones deleted. Each check is logged in `meta.source_sync`.
