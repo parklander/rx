@@ -1172,11 +1172,15 @@
 
   // --- 4. SENSITIVE FEATURES / VALUES AT RISK MAP ----------------------------------------
   function imageryLayerSvg(p, opacity = 0.88) {
-    const xmin = (p.cx - (p.W / 2) * p.mpp).toFixed(1);
-    const xmax = (p.cx + (p.W / 2) * p.mpp).toFixed(1);
+    const spanE = p.W * p.mpp;
+    const xmin = (p.cx - spanE / 2).toFixed(1);
+    const xmax = (p.cx + spanE / 2).toFixed(1);
     const ymin = (p.cy - (p.H / 2) * p.mpp).toFixed(1);
     const ymax = (p.cy + (p.H / 2) * p.mpp).toFixed(1);
-    const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${xmin},${ymin},${xmax},${ymax}&bboxSR=32614&imageSR=32614&size=${p.W},${p.H}&format=jpg&f=image`;
+    // Keep ground resolution >= 0.90 m/px so Esri serves recent z=17 tiles (never old z=18)
+    const reqW = Math.min(p.W, Math.max(256, Math.floor(spanE / 0.90)));
+    const reqH = Math.max(180, Math.round(reqW * (p.H / p.W)));
+    const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${xmin},${ymin},${xmax},${ymax}&bboxSR=32614&imageSR=32614&size=${reqW},${reqH}&format=jpg&f=image`;
     return `<image href="${esc(url)}" x="0" y="0" width="${p.W}" height="${p.H}" preserveAspectRatio="none" opacity="${opacity}"/>`;
   }
 
