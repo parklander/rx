@@ -491,6 +491,7 @@ function renderBar() {
     <span class="meta">v${p.version_no} · ${esc(p.complexity || "complexity —")} · ${esc(p.min_burn_boss || "")}${p.as_of ? " · data frozen " + p.as_of.slice(0, 16).replace("T", " ") : ""}</span>
     <span class="spacer"></span>${actions}
     <button type="button" class="btn small" id="dag-toggle" aria-pressed="false" title="Show or hide the planning workflow DAG">Workflow DAG</button>
+    <a class="btn small" href="/maps#${p.id}" target="_blank" rel="noopener">Maps (11×17) ↗</a>
     <a class="btn small" href="/api/plans/${p.id}/export.docx">Export .docx</a>
     <a class="btn small" href="/m#${p.id}" target="_blank" rel="noopener">Mobile ↗</a>`;
   const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };

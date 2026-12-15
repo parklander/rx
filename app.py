@@ -27,6 +27,7 @@ import users
 import schema
 import wells
 import fwx_live
+import map_products
 
 ROOT = Path(__file__).resolve().parent
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
@@ -59,6 +60,7 @@ app.include_router(users.router)
 app.include_router(ai_nexus.router)
 app.include_router(wells.router)
 app.include_router(fwx_live.router)
+app.include_router(map_products.router)
 
 
 @app.get("/")
