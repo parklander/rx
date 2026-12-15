@@ -126,6 +126,7 @@ RX.layerStyle = (meta) => (f) => {
     if (/shilo.*boundary|canadian forces base shilo|rta.*boundary|base.*boundary/i.test(nm)) {
       return { color: "#1c1f22", weight: 2.6, dashArray: "12 5 2 5", fill: false, fillOpacity: 0, opacity: 0.95 };
     }
+    return { color: "#b3261e", weight: 3, fill: false, fillOpacity: 0, opacity: 0.92 };
   }
   if (meta.name === "infra.asset") color = { high: "#d84315", moderate: "#f2a900", low: "#888" }[p.vulnerability] || color;
   if (meta.name === "fuels.fuel_class") color = {

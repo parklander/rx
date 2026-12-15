@@ -442,10 +442,10 @@
         }
       } else {
         if (isSmoke) continue;
-        out += `<path d="${d}" fill="url(#${prefix}-impact)" stroke="#a63a3a" stroke-width="1.4"/>`;
+        out += `<path d="${d}" fill="none" stroke="#b3261e" stroke-width="2.8"/>`;
         if (showLabels && r.name) {
           const pt = gjPoint(r.gj);
-          if (pt) out += `<text x="${p.x(pt[0]).toFixed(1)}" y="${p.y(pt[1]).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#7a1f1f" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(r.name)}</text>`;
+          if (pt) out += `<text x="${p.x(pt[0]).toFixed(1)}" y="${p.y(pt[1]).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#8c1d18" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(r.name)}</text>`;
         }
       }
     }
@@ -479,7 +479,7 @@
       road: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#7a756c" stroke-width="2.2"/></svg>`,
       highway: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#4a463d" stroke-width="4.5"/><line x1="1" y1="6" x2="19" y2="6" stroke="#d49b1a" stroke-width="2.5"/></svg>`,
       power: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#333" stroke-width="1.3"/><circle cx="10" cy="6" r="2" fill="#333"/></svg>`,
-      impact: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="#f9e6e6" stroke="#a63a3a" stroke-width="1"/><line x1="4" y1="10" x2="12" y2="2" stroke="#a63a3a" stroke-width="1"/><line x1="10" y1="10" x2="18" y2="2" stroke="#a63a3a" stroke-width="1"/></svg>`,
+      impact: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#b3261e" stroke-width="3"/></svg>`,
       cyr: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1d4ed8" stroke-width="2.2" stroke-dasharray="5 3"/></svg>`,
       boundary: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1c1f22" stroke-width="2.2" stroke-dasharray="6 2 2 2"/></svg>`,
       ch: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="#efe6fa" stroke="#7b52ab" stroke-width="1"/><line x1="4" y1="2" x2="12" y2="10" stroke="#7b52ab" stroke-width="1"/></svg>`,
@@ -584,7 +584,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · VICINITY MAP</div>
+        <div class="eyebrow">APPENDIX A · MAPS · VICINITY MAP</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — Vicinity</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}</div>
         <dl class="kv">
@@ -732,7 +732,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · PROJECT MAP</div>
+        <div class="eyebrow">APPENDIX A · MAPS · PROJECT MAP</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — Ignition Plan</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}${variant ? ` · ${esc(variant.name)}` : ""}</div>
         <dl class="kv">
@@ -884,7 +884,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · IGNITION UNIT ${idx + 1} OF ${totalUnits}</div>
+        <div class="eyebrow">APPENDIX A · MAPS · IGNITION UNIT ${idx + 1} OF ${totalUnits}</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — ${esc(unitName)}</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}${variant ? ` · ${esc(variant.name)}` : ""}</div>
         <dl class="kv">
@@ -1035,7 +1035,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · CONTINGENCY &amp; WATER</div>
+        <div class="eyebrow">APPENDIX A · MAPS · CONTINGENCY &amp; WATER</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — Contingency</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}</div>
         <dl class="kv">
@@ -1139,7 +1139,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · FUELS MAP</div>
+        <div class="eyebrow">APPENDIX A · MAPS · FUELS MAP</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — Fuels</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}</div>
         <div class="sec-h">Fuel classes</div>
@@ -1252,7 +1252,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · SENSITIVE FEATURES</div>
+        <div class="eyebrow">APPENDIX A · MAPS · SENSITIVE FEATURES</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — Values at Risk</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}</div>
         <div class="sec-h">Values and protection measures</div>
@@ -1356,7 +1356,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · SMOKE IMPACT AREAS</div>
+        <div class="eyebrow">APPENDIX A · MAPS · SMOKE IMPACT AREAS</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — Smoke</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}</div>
         <dl class="kv">
@@ -1491,7 +1491,7 @@
         </div>
       </div>
       <div class="info-col">
-        <div class="eyebrow">PMS 484-1 · MAPS · FIRE BEHAVIOUR</div>
+        <div class="eyebrow">APPENDIX A · MAPS · FIRE BEHAVIOUR</div>
         <h1 class="sheet-title">${esc(data.plan.name)} — Expected Fire Behaviour</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}</div>
         <div class="sec-h">Head fire by fuel class (low → high Rx)</div>
@@ -1542,7 +1542,7 @@
       return;
     }
 
-    document.title = `${data.plan.name} — PMS 484-1 Map Products`;
+    document.title = `${data.plan.name} — Appendix A Map Products`;
     document.getElementById("mbar-name").textContent = `${data.plan.name} · Map Products`;
     document.getElementById("mbar-sub").textContent = `Plan #${data.plan.id} · ${data.plan.area_ha || "—"} ha · 11×17 Landscape`;
 
