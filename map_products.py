@@ -156,7 +156,7 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
         bbox_contingency = [cx - 2000, cy - 1500, cx + 2000, cy + 1500]
         cont_ha = 0.0
     cont_span = max(bbox_contingency[2] - bbox_contingency[0], bbox_contingency[3] - bbox_contingency[1], 2400.0)
-    water_r = max(5000.0, cont_span * 1.15)
+    water_r = max(12000.0, cont_span * 1.15)
 
     # Fuel breakdown inside burn unit
     fuels_summary = _safe_query("""

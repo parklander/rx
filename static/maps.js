@@ -528,6 +528,18 @@
       svg += `<rect x="${(x - 4).toFixed(1)}" y="${(y - 4).toFixed(1)}" width="8" height="8" fill="#5d6670" stroke="#fff" stroke-width="1"/>`;
       if (b.name) svg += `<text x="${(x + 7).toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="10" font-weight="600" fill="#333" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(b.name)}</text>`;
     }
+    // Fire suppression wells
+    for (const w of data.layers.water || []) {
+      const pt = gjPoint(w.gj);
+      if (!pt) continue;
+      const x = p.x(pt[0]), y = p.y(pt[1]);
+      if (x < 8 || x > W - 8 || y < 8 || y > H - 8) continue;
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6.5" fill="#2563eb" stroke="#fff" stroke-width="1.4"/>
+        <text x="${x.toFixed(1)}" y="${(y + 2.8).toFixed(1)}" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fff">W</text>`;
+      if (w.name) {
+        svg += `<text x="${(x + 9).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="9.5" font-weight="700" fill="#1e3a8a" stroke="#f3f1ea" stroke-width="2.8" paint-order="stroke">${esc(w.name)}</text>`;
+      }
+    }
     // Burn unit
     for (const u of units) {
       const d = gjToPath(u.gj, p);
@@ -595,6 +607,7 @@
           ${legItem("highway", "Highway")}
           ${legItem("road", "Range road")}
           ${legItem("ring", "Distance ring (2 / 5 km)")}
+          ${legItem("water", "Water well")}
           ${legItem("dp", "Drop point / ICP")}
         </div>
         <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}</div>
