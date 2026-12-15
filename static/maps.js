@@ -1034,6 +1034,8 @@
       return;
     }
     document.getElementById("back-link").href = `/#plan/${pid}`;
+    const gpkgBtn = document.getElementById("btn-gpkg");
+    if (gpkgBtn) gpkgBtn.href = `/api/plans/${pid}/export.gpkg`;
     let data;
     try {
       data = await RX.api(`/api/plans/${pid}/map-pack`);

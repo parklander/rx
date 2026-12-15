@@ -1,8 +1,11 @@
 """PMS 484-1 Appendix A Map Products: data pack endpoint and print-ready 11x17 map studio."""
 from datetime import datetime, timezone
+import math
 from pathlib import Path
+import re
+import tempfile
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 import auth
 import db
 
@@ -229,3 +232,245 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
         "receptors": receptors,
         "layers": layers,
     }
+
+
+def _wkb_query(sql: str, params=()):
+    try:
+        return list(db.all(sql, params))
+    except Exception:
+        return []
+
+
+def _write_gpkg_layer(path: Path, layer: str, rows: list, field_specs: list, geom_type: str):
+    import numpy as np
+    import pyogrio.raw
+
+    valid = [r for r in rows if r.get("wkb")]
+    if not valid:
+        return False
+    geoms = np.array([bytes(r["wkb"]) for r in valid], dtype=object)
+    fields = [name for name, _ in field_specs]
+    field_data = []
+    for name, kind in field_specs:
+        if kind == "float":
+            arr = np.array([np.nan if r.get(name) is None else float(r[name]) for r in valid], dtype=np.float64)
+        elif kind == "int":
+            arr = np.array([0 if r.get(name) is None else int(r[name]) for r in valid], dtype=np.int64)
+        else:
+            arr = np.array(["" if r.get(name) is None else str(r[name]) for r in valid], dtype=object)
+        field_data.append(arr)
+    pyogrio.raw.write(
+        str(path),
+        geometry=geoms,
+        field_data=field_data,
+        fields=fields,
+        layer=layer,
+        driver="GPKG",
+        geometry_type=geom_type,
+        crs="EPSG:3158",
+        promote_to_multi=geom_type.startswith("Multi"),
+    )
+    return True
+
+
+def _smoke_fan_wkb(cx: float, cy: float, w_min: float, w_max: float, radius_m: float = 20000.0):
+    from shapely.geometry import Polygon
+
+    dw_min = (w_min + 180.0) % 360.0
+    dw_max = (w_max + 180.0) % 360.0
+    span = (dw_max - dw_min + 360.0) % 360.0
+    if span < 10.0 or span > 180.0:
+        span = 50.0
+    dw_mid = (dw_min + span / 2.0) % 360.0
+    half = span / 2.0 + 8.0
+    pts = [(cx, cy)]
+    steps = 32
+    for i in range(steps + 1):
+        az = dw_mid - half + (2.0 * half * i / steps)
+        rad = math.radians(az)
+        pts.append((cx + radius_m * math.sin(rad), cy + radius_m * math.cos(rad)))
+    pts.append((cx, cy))
+    return Polygon(pts).wkb, round(dw_mid, 1)
+
+
+@router.get("/api/plans/{pid}/export.gpkg")
+def plan_export_gpkg(pid: int, user=Depends(auth.current_user)):
+    """Export an ArcGIS Pro-ready GeoPackage (EPSG:3158 · NAD83(CSRS) / UTM 14N) with plan features,
+    distance rings, smoke transport fan(s), and clipped context GIS layers."""
+    from shapely.geometry import Point
+
+    p = db.one("select * from plans.plan where id = %s", (pid,))
+    if not p:
+        raise HTTPException(404, "plan not found")
+    p = db._plain(p)
+    k_ts = p.get("as_of") or datetime.now(timezone.utc)
+    can_sensitive = auth.ROLES.index(user["role"]) >= 1
+
+    # Centroid & span in EPSG:3158
+    ginfo = db.one("""
+        with u as (
+          select coalesce(
+            (select ST_Union(geom) from plans.feature where plan_id = %s and kind = 'burn_unit'),
+            (select ST_Union(geom) from plans.feature where plan_id = %s)
+          ) g
+        ),
+        u_utm as (select ST_Transform(g, 3158) gu from u where g is not null)
+        select ST_X(ST_Centroid(gu)) e, ST_Y(ST_Centroid(gu)) n,
+               ST_XMin(gu) min_e, ST_YMin(gu) min_n, ST_XMax(gu) max_e, ST_YMax(gu) max_n
+        from u_utm
+    """, (pid, pid))
+    if ginfo:
+        cx, cy = float(ginfo["e"]), float(ginfo["n"])
+        span = max(float(ginfo["max_e"]) - float(ginfo["min_e"]), float(ginfo["max_n"]) - float(ginfo["min_n"]), 800.0)
+    else:
+        cx, cy, span = 454000.0, 5517000.0, 1200.0
+    local_r = max(1600.0, span * 1.25)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out_path = Path(tmp) / "plan.gpkg"
+
+        # 1. Plan features split cleanly by geometry role for ArcGIS Pro symbology
+        bu_rows = _wkb_query("""
+            select %s as plan_id, %s as plan_name, coalesce(label, %s) as label,
+                   round((ST_Area(geom::geography)/10000)::numeric, 2) as area_ha,
+                   %s as planned_window, %s as complexity, %s as min_burn_boss,
+                   ST_AsBinary(ST_Force2D(ST_Transform(geom, 3158))) as wkb
+            from plans.feature where plan_id = %s and kind = 'burn_unit'
+        """, (pid, p["name"], p["name"], p.get("planned_window") or "", p.get("complexity") or "", p.get("min_burn_boss") or "", pid))
+        _write_gpkg_layer(out_path, "burn_unit", bu_rows, [
+            ("plan_id", "int"), ("plan_name", "str"), ("label", "str"), ("area_ha", "float"),
+            ("planned_window", "str"), ("complexity", "str"), ("min_burn_boss", "str"),
+        ], "MultiPolygon")
+
+        ign_rows = _wkb_query("""
+            select coalesce(label, '') as label, variant_id,
+                   round((ST_Area(geom::geography)/10000)::numeric, 2) as area_ha,
+                   ST_AsBinary(ST_Force2D(ST_Transform(geom, 3158))) as wkb
+            from plans.feature where plan_id = %s and kind = 'ignition_unit'
+        """, (pid,))
+        _write_gpkg_layer(out_path, "ignition_units", ign_rows, [
+            ("label", "str"), ("variant_id", "int"), ("area_ha", "float"),
+        ], "MultiPolygon")
+
+        ca_rows = _wkb_query("""
+            select coalesce(label, 'Contingency area') as label,
+                   round((ST_Area(geom::geography)/10000)::numeric, 2) as area_ha,
+                   ST_AsBinary(ST_Force2D(ST_Transform(geom, 3158))) as wkb
+            from plans.feature where plan_id = %s and kind = 'contingency_area'
+        """, (pid,))
+        _write_gpkg_layer(out_path, "contingency_area", ca_rows, [
+            ("label", "str"), ("area_ha", "float"),
+        ], "MultiPolygon")
+
+        line_rows = _wkb_query("""
+            select kind, coalesce(label, '') as label, variant_id,
+                   round(ST_Length(geom::geography)::numeric) as length_m,
+                   ST_AsBinary(ST_Force2D(ST_Transform(geom, 3158))) as wkb
+            from plans.feature where plan_id = %s and kind in ('holding_line', 'contingency_line', 'firing_line', 'escape_route')
+        """, (pid,))
+        _write_gpkg_layer(out_path, "plan_lines", line_rows, [
+            ("kind", "str"), ("label", "str"), ("variant_id", "int"), ("length_m", "float"),
+        ], "MultiLineString")
+
+        pt_rows = _wkb_query("""
+            select kind, coalesce(label, '') as label, variant_id,
+                   ST_AsBinary(ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))) as wkb
+            from plans.feature where plan_id = %s and kind in ('safety_zone', 'anchor_point', 'test_fire_site', 'drop_point', 'lookout', 'trigger_point', 'other')
+        """, (pid,))
+        _write_gpkg_layer(out_path, "plan_points", pt_rows, [
+            ("kind", "str"), ("label", "str"), ("variant_id", "int"),
+        ], "Point")
+
+        # 2. Cartographic helper layers: distance rings (2, 5, 10, 20 km) & smoke transport fan(s)
+        ring_rows = [
+            {"radius_km": km, "label": f"{km} km", "wkb": Point(cx, cy).buffer(km * 1000.0, quad_segs=48).exterior.wkb}
+            for km in (2, 5, 10, 20)
+        ]
+        _write_gpkg_layer(out_path, "distance_rings", ring_rows, [
+            ("radius_km", "int"), ("label", "str"),
+        ], "LineString")
+
+        variants = _wkb_query("select id, name, wind_dir_min, wind_dir_max from plans.ignition_variant where plan_id = %s order by id", (pid,))
+        fan_rows = []
+        if variants:
+            for v in variants:
+                if v.get("wind_dir_min") is not None and v.get("wind_dir_max") is not None:
+                    wkb, dw_mid = _smoke_fan_wkb(cx, cy, float(v["wind_dir_min"]), float(v["wind_dir_max"]))
+                    fan_rows.append({"variant": v["name"], "wind_from_min": float(v["wind_dir_min"]), "wind_from_max": float(v["wind_dir_max"]), "downwind_mid": dw_mid, "radius_km": 20, "wkb": wkb})
+        if not fan_rows:
+            wd = db.one("select low, high from plans.prescription_param where plan_id = %s and param = 'wind_dir_deg'", (pid,))
+            wlo = float(wd["low"]) if wd and wd.get("low") is not None else 200.0
+            whi = float(wd["high"]) if wd and wd.get("high") is not None else 250.0
+            wkb, dw_mid = _smoke_fan_wkb(cx, cy, wlo, whi)
+            fan_rows.append({"variant": "Prescription", "wind_from_min": wlo, "wind_from_max": whi, "downwind_mid": dw_mid, "radius_km": 20, "wkb": wkb})
+        _write_gpkg_layer(out_path, "smoke_fan", fan_rows, [
+            ("variant", "str"), ("wind_from_min", "float"), ("wind_from_max", "float"), ("downwind_mid", "float"), ("radius_km", "int"),
+        ], "Polygon")
+
+        # 3. Context GIS layers clipped/filtered around the burn unit (EPSG:3158)
+        def state_wkb(table, cols, r_m, extra="", geom_expr="ST_Force2D(ST_Transform(geom, 3158))", limit=2000):
+            ex = f" and {extra}" if extra else ""
+            return _wkb_query(f"""
+                select {cols}, ST_AsBinary({geom_expr}) as wkb
+                from {table}
+                where recorded @> %s::timestamptz and valid @> %s::timestamptz
+                  and ST_Transform(geom, 3158) && ST_Expand(ST_SetSRID(ST_MakePoint(%s, %s), 3158), %s){ex}
+                limit {limit}
+            """, (k_ts, k_ts, cx, cy, r_m))
+
+        def event_wkb(table, cols, r_m, geom_expr="ST_Force2D(ST_Transform(geom, 3158))", limit=500):
+            return _wkb_query(f"""
+                select {cols}, ST_AsBinary({geom_expr}) as wkb
+                from {table}
+                where ST_Transform(geom, 3158) && ST_Expand(ST_SetSRID(ST_MakePoint(%s, %s), 3158), %s)
+                limit {limit}
+            """, (cx, cy, r_m))
+
+        _write_gpkg_layer(out_path, "fuels", state_wkb("fuels.fuel_class", "fuel_class", local_r), [("fuel_class", "str")], "MultiPolygon")
+        _write_gpkg_layer(out_path, "fuel_treatments", event_wkb("fuels.treatment", "kind, occurred_on, note", local_r), [("kind", "str"), ("occurred_on", "str"), ("note", "str")], "MultiPolygon")
+        _write_gpkg_layer(out_path, "fuel_plots", event_wkb("fuels.plot", "plot_code, fuel_class, curing_pct, load_kg_m2, sampled_on", local_r, "ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"),
+                          [("plot_code", "str"), ("fuel_class", "str"), ("curing_pct", "float"), ("load_kg_m2", "float"), ("sampled_on", "str")], "Point")
+        _write_gpkg_layer(out_path, "test_fires", event_wkb("fuels.test_fire", "occurred_at, fuel_class, result, spread_note", local_r, "ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"),
+                          [("occurred_at", "str"), ("fuel_class", "str"), ("result", "str"), ("spread_note", "str")], "Point")
+        _write_gpkg_layer(out_path, "roads", state_wkb("ops.road", "name, road_class", 12000), [("name", "str"), ("road_class", "str")], "MultiLineString")
+        _write_gpkg_layer(out_path, "fireguards", state_wkb("ops.fireguard", "name, width_m", local_r), [("name", "str"), ("width_m", "float")], "MultiLineString")
+        _write_gpkg_layer(out_path, "water_sources", state_wkb("ops.water_source", "name, kind", local_r, geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"), [("name", "str"), ("kind", "str")], "Point")
+        _write_gpkg_layer(out_path, "restricted_areas", state_wkb("ops.restricted_area", "name, kind", 12000), [("name", "str"), ("kind", "str")], "MultiPolygon")
+        _write_gpkg_layer(out_path, "bivouacs", state_wkb("ops.bivouac", "name", 10000), [("name", "str")], "MultiPolygon")
+        _write_gpkg_layer(out_path, "infra_assets", state_wkb("infra.asset", "name, kind, vulnerability", local_r, geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"),
+                          [("name", "str"), ("kind", "str"), ("vulnerability", "str")], "Point")
+        _write_gpkg_layer(out_path, "electric_utilities", state_wkb("utilities.electric", "name, placement, status, vulnerability", local_r),
+                          [("name", "str"), ("placement", "str"), ("status", "str"), ("vulnerability", "str")], "MultiLineString")
+        _write_gpkg_layer(out_path, "critical_habitat", state_wkb("habitat.critical_habitat", "species, status", local_r), [("species", "str"), ("status", "str")], "MultiPolygon")
+        if can_sensitive:
+            _write_gpkg_layer(out_path, "sensitive_generalized", state_wkb(
+                "habitat.sensitive_feature", "kind, name", local_r,
+                geom_expr="ST_Buffer(ST_SnapToGrid(ST_Centroid(ST_Transform(geom, 3158)), 150), 175, 12)",
+            ), [("kind", "str"), ("name", "str")], "Polygon")
+            _write_gpkg_layer(out_path, "wildlife_observations", event_wkb(
+                "habitat.observation", "species, kind, observed_on", local_r,
+                geom_expr="ST_SnapToGrid(ST_Centroid(ST_Transform(geom, 3158)), 80)",
+            ), [("species", "str"), ("kind", "str"), ("observed_on", "str")], "Point")
+
+        rec_rows = _wkb_query("""
+            with u as (select ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), 3158), 4326) g)
+            select r.name, r.kind, r.sensitivity,
+                   round((ST_Distance(r.geom::geography, u.g::geography)/1000)::numeric, 1) as km,
+                   round(degrees(ST_Azimuth(u.g, r.geom))::numeric) as bearing,
+                   ST_AsBinary(ST_Force2D(ST_Transform(ST_Centroid(r.geom), 3158))) as wkb
+            from smoke.receptor r, u
+            where r.recorded @> %s::timestamptz and r.valid @> %s::timestamptz
+              and ST_DWithin(r.geom::geography, u.g::geography, 30000)
+        """, (cx, cy, k_ts, k_ts))
+        _write_gpkg_layer(out_path, "smoke_receptors", rec_rows, [
+            ("name", "str"), ("kind", "str"), ("sensitivity", "str"), ("km", "float"), ("bearing", "float"),
+        ], "Point")
+
+        data = out_path.read_bytes()
+
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", p["name"] or f"plan_{pid}").strip("_") or f"plan_{pid}"
+    return Response(
+        data,
+        media_type="application/geopackage+sqlite3",
+        headers={"Content-Disposition": f'attachment; filename="{slug}_map_pack.gpkg"'},
+    )
