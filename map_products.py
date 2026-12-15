@@ -138,6 +138,25 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
 
     unit_span = max(bbox_unit[2] - bbox_unit[0], bbox_unit[3] - bbox_unit[1], 800.0)
     local_r = max(1400.0, unit_span * 1.15)
+    cont_info = db.one("""
+        with g as (
+          select ST_Transform(ST_Union(geom), 32614) gu
+          from plans.feature
+          where plan_id = %s and kind in ('burn_unit', 'contingency_area', 'contingency_line', 'trigger_point')
+        )
+        select ST_XMin(gu) min_e, ST_YMin(gu) min_n, ST_XMax(gu) max_e, ST_YMax(gu) max_n,
+               round((ST_Area((select ST_Union(geom) from plans.feature where plan_id = %s and kind = 'contingency_area')::geography)/10000)::numeric, 1) cont_ha
+        from g where gu is not null
+    """, (pid, pid))
+    if cont_info:
+        bbox_contingency = [float(cont_info["min_e"]), float(cont_info["min_n"]),
+                            float(cont_info["max_e"]), float(cont_info["max_n"])]
+        cont_ha = float(cont_info["cont_ha"]) if cont_info["cont_ha"] is not None else 0.0
+    else:
+        bbox_contingency = [cx - 2000, cy - 1500, cx + 2000, cy + 1500]
+        cont_ha = 0.0
+    cont_span = max(bbox_contingency[2] - bbox_contingency[0], bbox_contingency[3] - bbox_contingency[1], 2400.0)
+    water_r = max(5000.0, cont_span * 1.15)
 
     # Fuel breakdown inside burn unit
     fuels_summary = _safe_query("""
@@ -180,9 +199,18 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
 
     # Spatial layers in UTM 14N
     layers = {
-        "roads": _state_layer_utm("ops.road", "name, road_class", cx, cy, local_r, k_ts, simplify_m=2, limit=600),
-        "fireguards": _state_layer_utm("ops.fireguard", "name, width_m", cx, cy, local_r, k_ts, simplify_m=2, limit=400),
-        "water": _state_layer_utm("ops.water_source", "name, kind", cx, cy, local_r, k_ts, limit=200),
+        "roads": _state_layer_utm("ops.road", "name, road_class", cx, cy, max(local_r, cont_span), k_ts, simplify_m=2, limit=800),
+        "fireguards": _state_layer_utm("ops.fireguard", "name, width_m", cx, cy, max(local_r, cont_span), k_ts, simplify_m=2, limit=500),
+        "water": _safe_query("""
+            with u as (select ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), 32614), 4326) g)
+            select w.name, w.kind,
+                   round((ST_Distance(w.geom::geography, u.g::geography)/1000)::numeric, 2) as km,
+                   ST_AsGeoJSON(ST_Transform(w.geom, 32614), 1)::json as gj
+            from ops.water_source w, u
+            where w.recorded @> %s::timestamptz and w.valid @> %s::timestamptz
+              and ST_Transform(w.geom, 32614) && ST_Expand(ST_SetSRID(ST_MakePoint(%s, %s), 32614), %s)
+            order by km limit 250
+        """, (cx, cy, k_ts, k_ts, cx, cy, water_r)),
         "restricted": _state_layer_utm("ops.restricted_area", "name, kind", cx, cy, local_r, k_ts, simplify_m=5, limit=200),
         "bivouac": _state_layer_utm("ops.bivouac", "name", cx, cy, local_r, k_ts, limit=100),
         "infra": _state_layer_utm("infra.asset", "name, kind, vulnerability", cx, cy, local_r, k_ts, limit=300),
@@ -219,8 +247,10 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
             "demo": bool(p.get("demo")),
             "as_of": p["as_of"].isoformat() if p.get("as_of") else None,
             "area_ha": area_ha,
+            "contingency_ha": cont_ha,
             "centroid": centroid,
             "bbox_unit": bbox_unit,
+            "bbox_contingency": bbox_contingency,
         },
         "user": {"username": user["username"], "name": user.get("full_name") or user["username"]},
         "elements": els,
@@ -440,8 +470,8 @@ def plan_export_gpkg(pid: int, user=Depends(auth.current_user)):
         _write_gpkg_layer(out_path, "test_fires", event_wkb("fuels.test_fire", "occurred_at, fuel_class, result, spread_note", local_r, "ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"),
                           [("occurred_at", "str"), ("fuel_class", "str"), ("result", "str"), ("spread_note", "str")], "Point")
         _write_gpkg_layer(out_path, "roads", state_wkb("ops.road", "name, road_class", 12000), [("name", "str"), ("road_class", "str")], "MultiLineString")
-        _write_gpkg_layer(out_path, "fireguards", state_wkb("ops.fireguard", "name, width_m", local_r), [("name", "str"), ("width_m", "float")], "MultiLineString")
-        _write_gpkg_layer(out_path, "water_sources", state_wkb("ops.water_source", "name, kind", local_r, geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"), [("name", "str"), ("kind", "str")], "Point")
+        _write_gpkg_layer(out_path, "fireguards", state_wkb("ops.fireguard", "name, width_m", max(local_r, 5000.0)), [("name", "str"), ("width_m", "float")], "MultiLineString")
+        _write_gpkg_layer(out_path, "water_sources", state_wkb("ops.water_source", "name, kind", max(local_r, 6000.0), geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"), [("name", "str"), ("kind", "str")], "Point")
         all_rest = state_wkb("ops.restricted_area", "name, kind", 20000)
         bnd_rows = [r for r in all_rest if re.search(r"shilo.*boundary|canadian forces base shilo|rta.*boundary|base.*boundary", str(r.get("name") or ""), re.I)]
         cyr_rows = [r for r in all_rest if re.match(r"^CYR(\b|\d)", str(r.get("name") or ""), re.I)]

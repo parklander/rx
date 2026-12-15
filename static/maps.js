@@ -336,6 +336,8 @@
       holding_fg: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#8b5a2b" stroke-width="4"/></svg>`,
       holding_wet: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1f6fb2" stroke-width="2.6" stroke-dasharray="4 2"/></svg>`,
       contingency: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#e08a00" stroke-width="2.6" stroke-dasharray="5 3"/></svg>`,
+      cont_area: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="rgba(224,138,0,0.12)" stroke="#e08a00" stroke-width="1.5" stroke-dasharray="4 2"/></svg>`,
+      trigger: `<svg width="20" height="12"><path d="M10 1L15 6L10 11L5 6Z" fill="#e08a00" stroke="#1c1f22" stroke-width="1"/></svg>`,
       escape: `<svg width="20" height="12"><line x1="1" y1="6" x2="14" y2="6" stroke="#2e7d32" stroke-width="2" stroke-dasharray="3 2"/><path d="M13 3L19 6L13 9Z" fill="#2e7d32"/></svg>`,
       safety: `<svg width="20" height="12"><circle cx="10" cy="6" r="4.5" fill="#d8f0da" stroke="#2e7d32" stroke-width="1.5"/></svg>`,
       anchor: `<svg width="20" height="12"><path d="M5 10L9 2L13 10Z" fill="#1c1f22"/><circle cx="15" cy="6" r="2.5" fill="#c62828"/></svg>`,
@@ -773,6 +775,156 @@
           ${legItem("dp", "Drop point / ICP")}
         </div>
         <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}${windArrowHtml(windMid, "Rx wind")}</div>
+        ${sigFooterHtml(data)}
+      </div>
+    </section>`;
+  }
+
+  // --- 2c. CONTINGENCY & WATER SUPPLY MAP ------------------------------------------------
+  function renderContingency(data) {
+    const W = 1080, H = 790;
+    const baseBbox = data.plan.bbox_contingency || data.plan.bbox_unit;
+    // Ensure a generous contingency extent (at least ~3.5 km wide) so water sources & fallback lines show
+    const [bx0, by0, bx1, by1] = baseBbox;
+    const bSpan = Math.max(bx1 - bx0, by1 - by0);
+    const padFrac = bSpan < 2600 ? 0.55 : 0.25;
+    const p = makeProj(baseBbox, W, H, padFrac);
+    const e17 = data.elements["17"] || {};
+    const e16 = data.elements["16"] || {};
+    const waterList = data.layers.water || [];
+
+    let svg = hatchDefs("cnt");
+    // Subtle fuels underneath
+    for (const f of data.layers.fuels || []) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="${fuelColor(f.fuel_class)}" fill-opacity="0.18" stroke="none"/>`;
+    }
+    // Restricted areas, CYR (blue dashed), CFB Shilo Boundary (black dash-dot)
+    svg += renderRestrictedSvg(data.layers.vicinity_restricted || data.layers.restricted, p, "cnt", true, false);
+    // Roads & Fireguards (critical for contingency access & fallback lines)
+    svg += renderRoadsSvg(data.layers.roads, p, 12);
+    for (const fg of data.layers.fireguards || []) {
+      const d = gjToPath(fg.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="3.6" stroke-dasharray="2 5" stroke-linecap="round" opacity="0.9"/>`;
+    }
+    // Electric utilities
+    for (const el of data.layers.electric || []) {
+      const d = gjToPath(el.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#333" stroke-width="1.3" stroke-dasharray="${el.placement === "underground" ? "6 4" : ""}"/>`;
+    }
+    // Contingency area(s)
+    for (const f of featsByKind(data, "contingency_area")) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="#e08a00" fill-opacity="0.08" stroke="#e08a00" stroke-width="3.2" stroke-dasharray="10 5"/>`;
+    }
+    // Burn unit
+    for (const f of featsByKind(data, "burn_unit")) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="#b3261e" fill-opacity="0.10" stroke="#1c1f22" stroke-width="2.8"/>`;
+    }
+    // Holding & contingency lines & escape routes
+    for (const f of featsByKind(data, "holding_line")) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="5" stroke-linecap="round"/>`;
+    }
+    for (const f of featsByKind(data, "contingency_line")) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#e08a00" stroke-width="4" stroke-dasharray="9 5" stroke-linecap="round"/>`;
+    }
+    for (const f of featsByKind(data, "escape_route")) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#2e7d32" stroke-width="2.6" stroke-dasharray="6 4" marker-end="url(#cnt-escarr)"/>`;
+    }
+    // Bivouacs / staging
+    for (const b of data.layers.vicinity_bivouac || data.layers.bivouac || []) {
+      const pt = gjPoint(b.gj);
+      if (!pt) continue;
+      const x = p.x(pt[0]), y = p.y(pt[1]);
+      if (x < 0 || x > W || y < 0 || y > H) continue;
+      svg += `<rect x="${(x - 4.5).toFixed(1)}" y="${(y - 4.5).toFixed(1)}" width="9" height="9" fill="#5d6670" stroke="#fff" stroke-width="1"/>`;
+      if (b.name) svg += `<text x="${(x + 7).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="9.5" font-weight="600" fill="#333" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(b.name)}</text>`;
+    }
+    // Water sources (numbered W1, W2... sorted by distance)
+    waterList.forEach((w, idx) => {
+      const pt = gjPoint(w.gj);
+      if (!pt) return;
+      const x = p.x(pt[0]), y = p.y(pt[1]);
+      if (x < -10 || x > W + 10 || y < -10 || y > H + 10) return;
+      const tag = `W${idx + 1}`;
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#2563eb" stroke="#fff" stroke-width="1.6"/>
+        <text x="${x.toFixed(1)}" y="${(y + 3.3).toFixed(1)}" text-anchor="middle" font-size="8.8" font-weight="700" fill="#fff">${tag}</text>`;
+      if (w.name && idx < 12) {
+        svg += `<text x="${(x + 11).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="10" font-weight="700" fill="#1e3a8a" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(w.name)}${w.km != null ? ` (${w.km} km)` : ""}</text>`;
+      }
+    });
+    // Trigger points, safety zones, DP/ICP, lookouts
+    const drawPt = (kind, fn) => {
+      for (const f of featsByKind(data, kind)) {
+        const pt = gjPoint(f.gj);
+        if (pt) svg += fn(p.x(pt[0]), p.y(pt[1]), f.label || "");
+      }
+    };
+    drawPt("trigger_point", (x, y, l) => `<path d="M${x.toFixed(1)} ${(y - 9).toFixed(1)} L${(x + 9).toFixed(1)} ${y.toFixed(1)} L${x.toFixed(1)} ${(y + 9).toFixed(1)} L${(x - 9).toFixed(1)} ${y.toFixed(1)} Z" fill="#e08a00" stroke="#1c1f22" stroke-width="1.4"/><text x="${(x + 11).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="10.5" font-weight="700" fill="#92400e" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(l || "MAP")}</text>`);
+    drawPt("safety_zone", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12" fill="#d8f0da" stroke="#2e7d32" stroke-width="2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1b5e20">${esc(l || "SZ")}</text>`);
+    drawPt("drop_point", (x, y, l) => `<rect x="${(x - 5.5).toFixed(1)}" y="${(y - 5.5).toFixed(1)}" width="11" height="11" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${(x + 8).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "DP / ICP")}</text>`);
+    drawPt("lookout", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">L</text>`);
+
+    const waterRows = waterList.slice(0, 7).map((w, i) =>
+      `<tr><td><b>W${i + 1}</b></td><td>${esc(w.name || "Water source")}</td><td>${esc((w.kind || "").replace(/_/g, " ") || "—")}</td><td class="num">${w.km != null ? w.km + " km" : "—"}</td></tr>`
+    ).join("") || `<tr><td colspan="4" style="color:#5d6670">No water sources within 5 km in database.</td></tr>`;
+
+    const mapsTable = e17.maps_table || [];
+    const tpts = featsByKind(data, "trigger_point");
+    const mapRows = mapsTable.length
+      ? mapsTable.slice(0, 4).map((m) => `<tr><td>${esc(m.map || "—")}</td><td>${esc((m.condition || "").slice(0, 42))}</td><td>${esc((m.actions || "").slice(0, 42))}</td></tr>`).join("")
+      : (tpts.length
+        ? tpts.slice(0, 4).map((t, i) => `<tr><td>${esc(t.label || `TP-${i + 1}`)}</td><td>Trigger reached</td><td>Execute contingency</td></tr>`).join("")
+        : `<tr><td colspan="3" style="color:#5d6670">Add trigger points / MAPs in Element 17.</td></tr>`);
+
+    const minRes = (e17.resources || []).map((r) => `${r.resource}${r.response_min ? ` (${r.response_min} min)` : ""}`).filter(Boolean).join(" · ");
+
+    return `<section class="sheet" data-sheet="contingency">
+      <div class="map-col">
+        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
+        <div class="map-foot">
+          <span>Contingency zone, fallback lines, trigger points &amp; water fill sites within 5 km.</span>
+          <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: Plan features, ops.water_source, ops.fireguard</span>
+        </div>
+      </div>
+      <div class="info-col">
+        <div class="eyebrow">PMS 484-1 · MAPS · CONTINGENCY &amp; WATER</div>
+        <h1 class="sheet-title">${esc(data.plan.name)} — Contingency</h1>
+        <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}</div>
+        <dl class="kv">
+          <dt>Burn / Cont.</dt><dd>${data.plan.area_ha || "—"} ha unit${data.plan.contingency_ha ? ` · ${data.plan.contingency_ha} ha contingency` : ""}</dd>
+          <dt>Trigger pts</dt><dd>${tpts.length} on map · ${mapsTable.length} MAPs in El. 17</dd>
+          <dt>Water sites</dt><dd>${waterList.length} within 5 km</dd>
+        </dl>
+        <div class="sec-h">Water sources &amp; fill points</div>
+        <table class="mtable">
+          <thead><tr><th>ID</th><th>Source</th><th>Type</th><th class="num">Dist</th></tr></thead>
+          <tbody>${waterRows}</tbody>
+        </table>
+        <div class="sec-h">Management action points (El. 17)</div>
+        <table class="mtable">
+          <thead><tr><th>MAP</th><th>Trigger / condition</th><th>Action</th></tr></thead>
+          <tbody>${mapRows}</tbody>
+        </table>
+        ${minRes ? `<div class="note-box"><b>Contingency resources:</b> ${esc(minRes.slice(0, 180))}</div>` : (e16.procedures ? `<div class="note-box"><b>Holding:</b> ${esc(e16.procedures.slice(0, 160))}</div>` : "")}
+        <div class="sec-h">Legend</div>
+        <div class="leg-grid">
+          ${legItem("cont_area", "Contingency area")}
+          ${legItem("contingency", "Contingency line")}
+          ${legItem("trigger", "Trigger point (MAP)")}
+          ${legItem("holding_fg", "Holding / fireguard")}
+          ${legItem("water", "Water source (W#)")}
+          ${legItem("escape", "Escape route")}
+          ${legItem("safety", "Safety zone")}
+          ${legItem("dp", "Drop point / ICP")}
+          ${legItem("road", "Road / access")}
+          ${legItem("cyr", "CYR airspace")}
+        </div>
+        <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}</div>
         ${sigFooterHtml(data)}
       </div>
     </section>`;
@@ -1268,7 +1420,7 @@
     };
 
     const buildTabs = (ignUnits) => {
-      const total = 6 + ignUnits.length;
+      const total = 7 + ignUnits.length;
       const iuTabs = ignUnits.map((iu, i) => {
         const lbl = iu.label || `Unit ${String.fromCharCode(65 + i)}`;
         return `<button type="button" class="mtab" data-sheet="iu-${esc(iu.id)}">2${String.fromCharCode(65 + i)} · ${esc(lbl)}</button>`;
@@ -1278,10 +1430,11 @@
         <button type="button" class="mtab ${activeSheet === "vicinity" ? "active" : ""}" data-sheet="vicinity">1 · Vicinity</button>
         <button type="button" class="mtab ${activeSheet === "project" ? "active" : ""}" data-sheet="project">2 · Ignition</button>
         ${iuTabs}
-        <button type="button" class="mtab ${activeSheet === "fuels" ? "active" : ""}" data-sheet="fuels">3 · Fuels</button>
-        <button type="button" class="mtab ${activeSheet === "values" ? "active" : ""}" data-sheet="values">4 · Values</button>
-        <button type="button" class="mtab ${activeSheet === "smoke" ? "active" : ""}" data-sheet="smoke">5 · Smoke</button>
-        <button type="button" class="mtab ${activeSheet === "behaviour" ? "active" : ""}" data-sheet="behaviour">6 · Behaviour</button>`;
+        <button type="button" class="mtab ${activeSheet === "contingency" ? "active" : ""}" data-sheet="contingency">3 · Contingency</button>
+        <button type="button" class="mtab ${activeSheet === "fuels" ? "active" : ""}" data-sheet="fuels">4 · Fuels</button>
+        <button type="button" class="mtab ${activeSheet === "values" ? "active" : ""}" data-sheet="values">5 · Values</button>
+        <button type="button" class="mtab ${activeSheet === "smoke" ? "active" : ""}" data-sheet="smoke">6 · Smoke</button>
+        <button type="button" class="mtab ${activeSheet === "behaviour" ? "active" : ""}" data-sheet="behaviour">7 · Behaviour</button>`;
       document.querySelectorAll(".mtab").forEach((x) => x.classList.toggle("active", x.dataset.sheet === activeSheet));
     };
 
@@ -1294,6 +1447,7 @@
         renderVicinity(data),
         renderProject(data, curVariant),
         ...iuSheets,
+        renderContingency(data),
         renderFuels(data),
         renderValues(data),
         renderSmoke(data, curVariant),
