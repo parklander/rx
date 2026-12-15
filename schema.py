@@ -84,12 +84,14 @@ SCHEMA = {
     {"key": "values_notes", "label": "Unique features, natural resources and values: notes", "type": "textarea"},
   ]},
   "5": [
-    {"key": "objectives", "label": "Objectives", "type": "table", "columns": [
+    {"key": "objectives", "label": "Objectives", "type": "table", "layout": "master-detail",
+     "item_label": "Objective", "title_key": "objective", "badge_key": "type",
+     "columns": [
         {"key": "type", "label": "Type", "type": "select", "options": ["resource", "fire"]},
-        {"key": "objective", "label": "Objective", "type": "text"},
-        {"key": "measure", "label": "Measured by", "type": "text"},
-        {"key": "target", "label": "Target", "type": "text"},
-        {"key": "when", "label": "When", "type": "text"}],
+        {"key": "objective", "label": "Objective", "type": "textarea", "rows": 3, "placeholder": "Describe the measurable resource or prescribed fire objective"},
+        {"key": "measure", "label": "Measured by", "type": "textarea", "rows": 2, "placeholder": "Indicator, plot method, or observation used to evaluate"},
+        {"key": "target", "label": "Target", "type": "textarea", "rows": 3, "placeholder": "Quantified pass/fail threshold or target range"},
+        {"key": "when", "label": "When", "type": "textarea", "rows": 2, "placeholder": "Timing of measurement (e.g. Day of burn, Within 14 days post-burn)"}],
      "rows": [{"type": "resource", "objective": "Reduce fine fuel load before training", "measure": "Fuel plots (kg/m²)", "target": "", "when": "Post-burn"},
               {"type": "fire", "objective": "Consume cured grass across the unit", "measure": "% of unit blackened", "target": "", "when": "Day of burn"}]},
   ],
