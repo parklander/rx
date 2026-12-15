@@ -101,6 +101,7 @@ def import_file(
     source: str = "MCE_021_15_SHILO_SYMBOLIZED.gdb",
     valid_from: str = "2023-11-08",
     include_cleared_ways: bool = False,
+    include_water_sources: bool = False,
     skip_airspace: bool = False,
     skip_mce_wells: bool = False,
     replace_source: bool = True,
@@ -126,6 +127,9 @@ def import_file(
             feat_count = int(info.get("features", 0))
 
             if low in ("water_bodies", "watercourses", "training_facilities"):
+                ref_layers[low] = feat_count
+                continue
+            if low == "water_sources" and not include_water_sources:
                 ref_layers[low] = feat_count
                 continue
             if low == "cleared_ways":
@@ -264,6 +268,18 @@ def import_file(
         db.open_pool()
     try:
         with db.tx() as c:
+            # If MCE water_sources are excluded, retire any previously imported MCE water_sources so only real wells remain.
+            if replace_source and not include_water_sources:
+                old_ws = c.execute(
+                    "select feature_id, greatest(lower(valid), %s::timestamptz) as retire_at from ops.water_source "
+                    "where upper_inf(recorded) and upper_inf(valid) and change_note like %s",
+                    (valid_from, f"%[{source}]%"),
+                ).fetchall()
+                for row in old_ws:
+                    c.execute(
+                        "select meta.vretire('ops.water_source'::regclass, %s::uuid, %s::timestamptz, %s, %s)",
+                        (row["feature_id"], row["retire_at"], "Retired MCE water sources (wells only)", who),
+                    )
             for tinfo in tables:
                 tbl = tinfo["table"]
                 recs = by_table[tbl]

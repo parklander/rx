@@ -208,6 +208,8 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
                    ST_AsGeoJSON(ST_Transform(w.geom, 32614), 1)::json as gj
             from ops.water_source w, u
             where w.recorded @> %s::timestamptz and w.valid @> %s::timestamptz
+              and coalesce(w.change_note, '') not like '%%[MCE_%%'
+              and coalesce(w.seasonal_note, '') not like '%%[MCE_%%'
               and ST_Transform(w.geom, 32614) && ST_Expand(ST_SetSRID(ST_MakePoint(%s, %s), 32614), %s)
             order by km limit 250
         """, (cx, cy, k_ts, k_ts, cx, cy, water_r)),
@@ -482,7 +484,7 @@ def plan_export_gpkg(pid: int, user=Depends(auth.current_user)):
                           [("occurred_at", "str"), ("fuel_class", "str"), ("result", "str"), ("spread_note", "str")], "Point")
         _write_gpkg_layer(out_path, "roads", state_wkb("ops.road", "name, road_class", 12000), [("name", "str"), ("road_class", "str")], "MultiLineString")
         _write_gpkg_layer(out_path, "fireguards", state_wkb("ops.fireguard", "name, width_m", max(local_r, 5000.0)), [("name", "str"), ("width_m", "float")], "MultiLineString")
-        _write_gpkg_layer(out_path, "water_sources", state_wkb("ops.water_source", "name, kind", max(local_r, 6000.0), geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"), [("name", "str"), ("kind", "str")], "Point")
+        _write_gpkg_layer(out_path, "water_sources", state_wkb("ops.water_source", "name, kind", max(local_r, 6000.0), extra="coalesce(change_note, '') not like '%%[MCE_%%' and coalesce(seasonal_note, '') not like '%%[MCE_%%'", geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"), [("name", "str"), ("kind", "str")], "Point")
         all_rest = state_wkb("ops.restricted_area", "name, kind", 20000)
         bnd_rows = [r for r in all_rest if re.search(r"shilo.*boundary|canadian forces base shilo|rta.*boundary|base.*boundary", str(r.get("name") or ""), re.I)]
         cyr_rows = [r for r in all_rest if re.match(r"^CYR(\b|\d)", str(r.get("name") or ""), re.I)]

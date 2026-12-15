@@ -171,6 +171,8 @@ def layer_features(name: str, bbox: Optional[str] = None, known_at: Optional[dat
         where.append("recorded @> %s::timestamptz and valid @> %s::timestamptz")
         k = known_at or datetime.now(timezone.utc)
         params += [k, on_ground or k]
+        if name == "ops.water_source":
+            where.append("coalesce(change_note, '') not like '%%[MCE_%%' and coalesce(seasonal_note, '') not like '%%[MCE_%%'")
         sql = f"select *, ST_AsGeoJSON(geom, 6)::json as gj from {name}"
         id_key = "feature_id"
     else:
