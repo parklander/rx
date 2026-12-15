@@ -1171,16 +1171,27 @@
   }
 
   // --- 4. SENSITIVE FEATURES / VALUES AT RISK MAP ----------------------------------------
+  function imageryLayerSvg(p, opacity = 0.88) {
+    const xmin = (p.cx - (p.W / 2) * p.mpp).toFixed(1);
+    const xmax = (p.cx + (p.W / 2) * p.mpp).toFixed(1);
+    const ymin = (p.cy - (p.H / 2) * p.mpp).toFixed(1);
+    const ymax = (p.cy + (p.H / 2) * p.mpp).toFixed(1);
+    const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?bbox=${xmin},${ymin},${xmax},${ymax}&bboxSR=32614&imageSR=32614&size=${p.W},${p.H}&format=jpg&f=image`;
+    return `<image href="${esc(url)}" x="0" y="0" width="${p.W}" height="${p.H}" preserveAspectRatio="none" opacity="${opacity}"/>`;
+  }
+
   function renderValues(data) {
     const W = 1080, H = 790;
     const p = makeProj(data.plan.bbox_unit, W, H, 0.24);
     const e4 = data.elements["4"] || {};
 
     let svg = hatchDefs("val");
+    // Esri World Imagery basemap projected directly to NAD83 / UTM 14N
+    svg += imageryLayerSvg(p, 0.90);
     // Critical habitat
     for (const ch of data.layers.critical_habitat || []) {
       const d = gjToPath(ch.gj, p);
-      if (d) svg += `<path d="${d}" fill="url(#val-ch)" stroke="#7b52ab" stroke-width="1.3"/>`;
+      if (d) svg += `<path d="${d}" fill="url(#val-ch)" stroke="#b388eb" stroke-width="1.8"/>`;
     }
     // Restricted / impact areas, CYR, and CFB Shilo Boundary
     svg += renderRestrictedSvg(data.layers.restricted, p, "val", false, false);
@@ -1188,12 +1199,12 @@
     svg += renderRoadsSvg(data.layers.roads, p, 5);
     for (const el of data.layers.electric || []) {
       const d = gjToPath(el.gj, p);
-      if (d) svg += `<path d="${d}" fill="none" stroke="#333" stroke-width="1.6"/>`;
+      if (d) svg += `<path d="${d}" fill="none" stroke="#fff" stroke-width="3.2" opacity="0.75"/><path d="${d}" fill="none" stroke="#e53935" stroke-width="1.6"/>`;
     }
-    // Burn unit
+    // Burn unit (white halo + bold dark outline so it reads clearly on imagery)
     for (const u of featsByKind(data, "burn_unit")) {
       const d = gjToPath(u.gj, p);
-      if (d) svg += `<path d="${d}" fill="none" stroke="#1c1f22" stroke-width="3"/>`;
+      if (d) svg += `<path d="${d}" fill="none" stroke="#ffffff" stroke-width="5.2" opacity="0.85"/><path d="${d}" fill="none" stroke="#1c1f22" stroke-width="3"/>`;
     }
     // Generalized sensitive features (cultural / rare plants)
     for (const s of data.layers.sensitive || []) {
@@ -1248,7 +1259,7 @@
         <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
         <div class="map-foot">
           <span><span class="note-tag">HANDLING</span> — Sensitive species &amp; cultural locations generalized for print.</span>
-          <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: ECCC critical habitat, asset register</span>
+          <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: Esri World Imagery, ECCC critical habitat, asset register</span>
         </div>
       </div>
       <div class="info-col">
