@@ -283,7 +283,7 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
             "bbox_unit": bbox_unit,
             "bbox_contingency": bbox_contingency,
         },
-        "user": {"username": user["username"], "name": user.get("full_name") or user["username"]},
+        "user": {"username": user["username"], "name": user.get("display_name") or user["username"]},
         "elements": els,
         "prescription": prescription,
         "variants": variants,

@@ -128,17 +128,35 @@ const Users = (() => {
     document.getElementById("udone").onclick = () => (box.innerHTML = "");
   }
 
-  // --- #account: change your own password -------------------------------------------------
+  // --- #account: edit your own profile (full name) & password -----------------------------
   function account() {
-    view.innerHTML = `<div class="page narrow"><div class="page-head"><h2>Change password</h2><a class="btn small" href="#">‹ Burn program</a></div>
-      <form class="card-form" id="acf"><div class="ef one">
+    const curName = (S.user && S.user.display_name) || "";
+    view.innerHTML = `<div class="page narrow"><div class="page-head"><h2>Account &amp; profile</h2><a class="btn small" href="#">‹ Burn program</a></div>
+      <form class="card-form" id="apf"><h3>Your profile</h3><div class="ef one">
+      <div class="ff"><label class="flabel" for="a-name">Full name</label><input id="a-name" value="${e(curName)}" required placeholder="e.g. Rob Shearer"><span class="hint">Shown on map footers ("Prepared: …"), plan edits, and signatures.</span></div>
+      <div class="ff"><span class="flabel">Username</span><input value="${e((S.user && S.user.username) || "")}" readonly></div></div>
+      <div class="err" id="ap-err" role="alert"></div>
+      <div class="row-actions"><button class="btn primary small">Save name</button></div></form>
+      <form class="card-form" id="acf"><h3>Change password</h3><div class="ef one">
       <div class="ff"><label class="flabel" for="a-cur">Current password</label><input id="a-cur" type="password" autocomplete="current-password" required></div>
       <div class="ff"><label class="flabel" for="a-new">New password</label><input id="a-new" type="password" autocomplete="new-password" minlength="10" required><span class="hint">At least 10 characters.</span></div>
       <div class="ff"><label class="flabel" for="a-new2">New password again</label><input id="a-new2" type="password" autocomplete="new-password" required></div></div>
       <div class="err" id="a-err" role="alert"></div>
       <div class="row-actions"><button class="btn primary small">Change password</button></div></form></div>`;
+    const pf = document.getElementById("apf"), perr = document.getElementById("ap-err");
+    pf.onsubmit = async (ev) => {
+      ev.preventDefault(); perr.textContent = "";
+      const display_name = document.getElementById("a-name").value.trim();
+      if (!display_name) { perr.textContent = "Enter your full name."; return; }
+      try {
+        const u = await RX.api("/api/me/profile", { method: "PUT", body: { display_name } });
+        if (S.user) S.user.display_name = u.display_name;
+        const who = document.getElementById("who");
+        if (who && S.user) who.textContent = `${S.user.display_name} (${S.user.role})`;
+      } catch (x) { perr.textContent = x.message; return; }
+      toast("Profile name saved");
+    };
     const f = document.getElementById("acf"), err = document.getElementById("a-err");
-    document.getElementById("a-cur").focus();
     f.onsubmit = async (ev) => {
       ev.preventDefault(); err.textContent = "";
       const [cur, a, b] = ["a-cur", "a-new", "a-new2"].map((id) => document.getElementById(id).value);

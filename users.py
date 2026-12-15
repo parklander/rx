@@ -106,6 +106,20 @@ def user_history(uid: int, user=Depends(auth.require("admin"))):
     return db.all("select action, detail, by_user, at from meta.user_event where user_id = %s order by at desc limit 50", (uid,))
 
 
+@router.put("/api/me/profile")
+def my_profile(body: dict = Body(...), user=Depends(auth.current_user)):
+    name = (body.get("display_name") or "").strip()
+    if not name:
+        raise HTTPException(400, "full name cannot be blank")
+    with db.tx() as c:
+        old = c.execute("select display_name from meta.app_user where id = %s", (user["id"],)).fetchone()
+        u = c.execute(f"update meta.app_user set display_name=%s, updated_at=now(), updated_by=%s where id=%s returning {FIELDS}",
+                      (name, user["username"], user["id"])).fetchone()
+        if old and old["display_name"] != name:
+            _event(c, user["id"], "edited", user["username"], {"display_name": [old["display_name"], name]})
+    return u
+
+
 @router.post("/api/me/password")
 def my_password(body: dict = Body(...), user=Depends(auth.current_user)):
     u = db.one("select pw_hash from meta.app_user where id = %s", (user["id"],))
