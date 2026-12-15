@@ -109,6 +109,7 @@ h4 { margin: 16px 0 6px; font-size: 14px; }
 .feat { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid #efede6; font-size: 14px; }
 .feat .sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
 .feat .lbl { flex: 1; }
+.feat .feat-iu { max-width: 150px; font-size: 12px; padding: 3px 6px; border: 1px solid #b9b4a8; border-radius: 5px; background: #fff; }
 .feat .m { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .hours { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; margin: 8px 0; }

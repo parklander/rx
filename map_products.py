@@ -363,13 +363,20 @@ def plan_export_gpkg(pid: int, user=Depends(auth.current_user)):
         ], "MultiPolygon")
 
         line_rows = _wkb_query("""
-            select kind, coalesce(label, '') as label, variant_id,
-                   round(ST_Length(geom::geography)::numeric) as length_m,
-                   ST_AsBinary(ST_Force2D(ST_Transform(geom, 3158))) as wkb
-            from plans.feature where plan_id = %s and kind in ('holding_line', 'contingency_line', 'firing_line', 'escape_route')
+            select f.kind, coalesce(f.label, '') as label, f.variant_id,
+                   coalesce(f.props->>'ignition_unit_id', '') as ignition_unit_id,
+                   coalesce(iu.label, '') as ignition_unit_label,
+                   round(ST_Length(f.geom::geography)::numeric) as length_m,
+                   ST_AsBinary(ST_Force2D(ST_Transform(f.geom, 3158))) as wkb
+            from plans.feature f
+            left join plans.feature iu
+              on iu.plan_id = f.plan_id and iu.kind = 'ignition_unit'
+             and iu.id::text = f.props->>'ignition_unit_id'
+            where f.plan_id = %s and f.kind in ('holding_line', 'contingency_line', 'firing_line', 'escape_route')
         """, (pid,))
         _write_gpkg_layer(out_path, "plan_lines", line_rows, [
-            ("kind", "str"), ("label", "str"), ("variant_id", "int"), ("length_m", "float"),
+            ("kind", "str"), ("label", "str"), ("variant_id", "int"),
+            ("ignition_unit_id", "str"), ("ignition_unit_label", "str"), ("length_m", "float"),
         ], "MultiLineString")
 
         pt_rows = _wkb_query("""

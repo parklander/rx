@@ -606,7 +606,10 @@ async function onDrawn(e) {
   const kind = S.drawKind; S.drawKind = null;
   if (!kind) return;
   const label = prompt(`Label for this ${RX.KINDS[kind].label.toLowerCase()}`, "") ?? "";
-  await call(() => RX.api(`/api/plans/${S.plan.id}/features`, { method: "POST", body: { kind, label, geom: gj } }));
+  const props = {};
+  if (kind === "firing_line" && S.drawUnitId) props.ignition_unit_id = S.drawUnitId;
+  S.drawUnitId = null;
+  await call(() => RX.api(`/api/plans/${S.plan.id}/features`, { method: "POST", body: { kind, label, props, geom: gj } }));
   toast("Saved"); showPlan(S.plan.id);
 }
 
@@ -614,21 +617,49 @@ async function onDrawn(e) {
 function panelFeatures(root) {
   const ro = locked() || !can("planner");
   const feats = S.featuresFC.features;
+  const ignUnits = feats.filter((f) => f.properties.kind === "ignition_unit");
+  const iuOpts = (selId) => `<option value="">— No ignition unit —</option>` + ignUnits.map((u, idx) =>
+    `<option value="${u.id}" ${String(selId || "") === String(u.id) ? "selected" : ""}>${esc(u.properties.label || `Unit ${idx + 1}`)}</option>`
+  ).join("");
   root.insertAdjacentHTML("beforeend", `${ro ? "" : `<div class="row-actions"><select id="nk" aria-label="Feature type">${Object.entries(RX.KINDS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select>
+      ${ignUnits.length ? `<select id="nk-iu" aria-label="Link to ignition unit" hidden>${iuOpts("")}</select>` : ""}
       <button class="btn primary" id="draw">Draw on map</button></div><p class="hint">Pick a type, then click on the map to draw it. Lines and polygons finish on the first or last point.</p>`}
     ${Object.keys(RX.KINDS).map((k) => {
       const fs = feats.filter((f) => f.properties.kind === k); if (!fs.length) return "";
-      return `<h4>${RX.KINDS[k].label}</h4>` + fs.map((f) => `<div class="feat" data-id="${f.id}"><span class="sw" style="background:${RX.KINDS[k].color}"></span>
-        <span class="lbl">${esc(f.properties.label || "—")}</span><span class="m">${f.properties.area_ha ? f.properties.area_ha + " ha" : f.properties.length_m ? Math.round(f.properties.length_m) + " m" : ""}</span>
-        <button class="btn small" data-act="zoom">Zoom</button>${ro ? "" : `<button class="btn small" data-act="edit">Edit shape</button><button class="btn small danger" data-act="del" aria-label="Delete">✕</button>`}</div>`).join("");
+      return `<h4>${RX.KINDS[k].label}</h4>` + fs.map((f) => {
+        const linkedId = (f.properties.props || {}).ignition_unit_id || "";
+        const linkCtl = k === "firing_line" && ignUnits.length
+          ? `<select class="feat-iu" data-act="link-iu" aria-label="Ignition unit" ${ro ? "disabled" : ""}>${iuOpts(linkedId)}</select>`
+          : "";
+        return `<div class="feat" data-id="${f.id}"><span class="sw" style="background:${RX.KINDS[k].color}"></span>
+        <span class="lbl">${esc(f.properties.label || "—")}</span>${linkCtl}<span class="m">${f.properties.area_ha ? f.properties.area_ha + " ha" : f.properties.length_m ? Math.round(f.properties.length_m) + " m" : ""}</span>
+        <button class="btn small" data-act="zoom">Zoom</button>${ro ? "" : `<button class="btn small" data-act="edit">Edit shape</button><button class="btn small danger" data-act="del" aria-label="Delete">✕</button>`}</div>`;
+      }).join("");
     }).join("")}`);
+  const nk = document.getElementById("nk");
+  const nkIu = document.getElementById("nk-iu");
+  if (nk && nkIu) {
+    const syncIu = () => { nkIu.hidden = nk.value !== "firing_line"; };
+    nk.onchange = syncIu;
+    syncIu();
+  }
   const draw = document.getElementById("draw");
   if (draw) draw.onclick = () => {
-    S.drawKind = document.getElementById("nk").value;
+    S.drawKind = nk.value;
+    S.drawUnitId = (S.drawKind === "firing_line" && nkIu && nkIu.value) ? nkIu.value : null;
     const shape = RX.KINDS[S.drawKind].draw;
     S.map.pm.enableDraw(shape, { continueDrawing: false });
     toast(`Drawing a ${RX.KINDS[S.drawKind].label.toLowerCase()}. Esc cancels.`);
   };
+  root.querySelectorAll('select[data-act="link-iu"]').forEach((sel) => (sel.onchange = async () => {
+    const id = sel.closest(".feat").dataset.id;
+    const feat = feats.find((x) => String(x.id) === String(id));
+    const props = { ...((feat && feat.properties && feat.properties.props) || {}) };
+    if (sel.value) props.ignition_unit_id = sel.value; else delete props.ignition_unit_id;
+    await call(() => RX.api(`/api/plans/${S.plan.id}/features/${id}`, { method: "PUT", body: { props } }));
+    if (feat) feat.properties.props = props;
+    toast(sel.value ? "Linked firing line to ignition unit" : "Unlinked firing line");
+  }));
   root.querySelectorAll(".feat button").forEach((b) => (b.onclick = async () => {
     const id = b.closest(".feat").dataset.id;
     const layer = S.planLayer.getLayers().find((l) => l.featureId === id);

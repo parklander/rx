@@ -133,6 +133,22 @@
     return [s[0] / pts.length, s[1] / pts.length];
   }
 
+  function gjBbox(gj) {
+    if (!gj) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const walk = (arr) => {
+      if (!Array.isArray(arr) || !arr.length) return;
+      if (typeof arr[0] === "number") {
+        if (arr[0] < x0) x0 = arr[0];
+        if (arr[1] < y0) y0 = arr[1];
+        if (arr[0] > x1) x1 = arr[0];
+        if (arr[1] > y1) y1 = arr[1];
+      } else arr.forEach(walk);
+    };
+    walk(gj.coordinates);
+    return isFinite(x0) ? [x0, y0, x1, y1] : null;
+  }
+
   function hatchDefs(prefix) {
     return `<defs>
       <pattern id="${prefix}-impact" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -601,6 +617,160 @@
           ${legItem("lookout", "Lookout")}
           ${legItem("power", "Power line")}
           ${legItem("impact", "Impact area – no access")}
+        </div>
+        <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}${windArrowHtml(windMid, "Rx wind")}</div>
+        ${sigFooterHtml(data)}
+      </div>
+    </section>`;
+  }
+
+  // --- 2b. PER-IGNITION-UNIT MAP ---------------------------------------------------------
+  function renderIgnitionUnit(data, iu, idx, totalUnits, variant) {
+    const W = 1080, H = 790;
+    const ub = gjBbox(iu.gj) || data.plan.bbox_unit;
+    const p = makeProj(ub, W, H, 0.30);
+    const vid = variant ? variant.id : null;
+    const wind = parseWindRange(data, variant);
+    const windMid = (wind.min + wind.max) / 2;
+    const wSpd = rxParam(data, "wind_kmh");
+    const unitName = iu.label || `Ignition Unit ${String.fromCharCode(65 + idx)}`;
+    const sheetKey = `iu-${iu.id}`;
+    const prefix = `iu${idx}`;
+
+    const allLines = featsByKind(data, "firing_line", vid);
+    const linkedLines = allLines.filter((f) => String((f.props || {}).ignition_unit_id || "") === String(iu.id));
+    let usedFallback = false;
+    let activeLines = linkedLines;
+    if (!activeLines.length && allLines.length) {
+      // Fallback: show firing lines whose midpoint falls within this unit's bbox
+      const pad = 40;
+      const nearby = allLines.filter((f) => {
+        const pt = gjPoint(f.gj);
+        return pt && pt[0] >= ub[0] - pad && pt[0] <= ub[2] + pad && pt[1] >= ub[1] - pad && pt[1] <= ub[3] + pad;
+      });
+      if (nearby.length) { activeLines = nearby; usedFallback = true; }
+    }
+
+    let svg = hatchDefs(prefix);
+    for (const f of data.layers.fuels || []) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="${fuelColor(f.fuel_class)}" fill-opacity="0.24" stroke="none"/>`;
+    }
+    svg += renderRestrictedSvg(data.layers.restricted, p, prefix, false, false);
+    for (const ch of data.layers.critical_habitat || []) {
+      const d = gjToPath(ch.gj, p);
+      if (d) svg += `<path d="${d}" fill="url(#${prefix}-ch)" stroke="#7b52ab" stroke-width="1.1" stroke-dasharray="5 3"/>`;
+    }
+    svg += renderRoadsSvg(data.layers.roads, p, 8);
+    for (const fg of data.layers.fireguards || []) {
+      const d = gjToPath(fg.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="4.2" stroke-linecap="round" opacity="0.75"/>`;
+    }
+    for (const el of data.layers.electric || []) {
+      const d = gjToPath(el.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#333" stroke-width="1.4" stroke-dasharray="${el.placement === "underground" ? "6 4" : ""}"/>`;
+    }
+    for (const w of data.layers.water || []) {
+      const pt = gjPoint(w.gj);
+      if (!pt) continue;
+      const x = p.x(pt[0]), y = p.y(pt[1]);
+      svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="#60a5fa" stroke="#1d4ed8" stroke-width="1.5"/>`;
+    }
+    // Burn unit context outline
+    for (const f of featsByKind(data, "burn_unit")) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#1c1f22" stroke-width="2.2" opacity="0.55"/>`;
+    }
+    // Other ignition units (dimmed for context)
+    for (const other of featsByKind(data, "ignition_unit", vid)) {
+      if (String(other.id) === String(iu.id)) continue;
+      const d = gjToPath(other.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#c62828" stroke-width="1.4" stroke-dasharray="5 5" opacity="0.35"/>`;
+    }
+    // Active ignition unit (highlighted)
+    const iud = gjToPath(iu.gj, p);
+    if (iud) svg += `<path d="${iud}" fill="#c62828" fill-opacity="0.08" stroke="#c62828" stroke-width="3.2" stroke-dasharray="9 5"/>`;
+    const iupt = gjPoint(iu.gj);
+    if (iupt) {
+      const x = p.x(iupt[0]), y = p.y(iupt[1]);
+      svg += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="14" font-weight="800" fill="#8c1d18" stroke="#f3f1ea" stroke-width="4" paint-order="stroke">${esc(unitName)}</text>`;
+    }
+    // Holding, contingency, escape lines
+    for (const f of featsByKind(data, "holding_line", vid)) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="5.5" stroke-linecap="round"/>`;
+    }
+    for (const f of featsByKind(data, "contingency_line", vid)) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#e08a00" stroke-width="3.5" stroke-dasharray="8 5" stroke-linecap="round"/>`;
+    }
+    for (const f of featsByKind(data, "escape_route", vid)) {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#2e7d32" stroke-width="2.6" stroke-dasharray="6 4" marker-end="url(#${prefix}-escarr)"/>`;
+    }
+    // Linked firing lines for this ignition unit
+    activeLines.forEach((f, li) => {
+      const d = gjToPath(f.gj, p);
+      if (d) svg += `<path d="${d}" fill="none" stroke="#b91c1c" stroke-width="3.2" marker-end="url(#${prefix}-firearr)"/>`;
+      const pt = gjPoint(f.gj);
+      if (pt) {
+        const x = p.x(pt[0]), y = p.y(pt[1]);
+        const lbl = f.label || `L-${li + 1}`;
+        svg += `<text x="${x.toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="800" fill="#991b1b" stroke="#f3f1ea" stroke-width="3.5" paint-order="stroke">${esc(lbl)}</text>`;
+      }
+    });
+    // Point features
+    const drawPt = (kind, fn) => {
+      for (const f of featsByKind(data, kind, vid)) {
+        const pt = gjPoint(f.gj);
+        if (pt) svg += fn(p.x(pt[0]), p.y(pt[1]), f.label || "");
+      }
+    };
+    drawPt("safety_zone", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13" fill="#d8f0da" stroke="#2e7d32" stroke-width="2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#1b5e20">${esc(l || "SZ")}</text>`);
+    drawPt("anchor_point", (x, y, l) => `<path d="M${(x - 7).toFixed(1)} ${(y + 6).toFixed(1)} L${x.toFixed(1)} ${(y - 7).toFixed(1)} L${(x + 7).toFixed(1)} ${(y + 6).toFixed(1)} Z" fill="#1c1f22" stroke="#fff" stroke-width="1"/><text x="${(x + 9).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "AP")}</text>`);
+    drawPt("test_fire_site", (x, y, l) => `<path d="M${(x - 7).toFixed(1)} ${(y + 6).toFixed(1)} L${x.toFixed(1)} ${(y - 7).toFixed(1)} L${(x + 7).toFixed(1)} ${(y + 6).toFixed(1)} Z" fill="#c62828" stroke="#fff" stroke-width="1"/><text x="${(x - 10).toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="700" fill="#8c1d18" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "TF")}</text>`);
+    drawPt("drop_point", (x, y, l) => `<rect x="${(x - 5.5).toFixed(1)}" y="${(y - 5.5).toFixed(1)}" width="11" height="11" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${(x + 8).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "DP / ICP")}</text>`);
+    drawPt("lookout", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">L</text>`);
+
+    const lineRows = activeLines.map((f, li) =>
+      `<tr><td>${li + 1}</td><td>${esc(f.label || `Line ${li + 1}`)}</td><td class="num">${f.length_m ? Math.round(f.length_m) + " m" : "—"}</td></tr>`
+    ).join("") || `<tr><td colspan="3" style="color:#5d6670">No firing lines linked yet. Link lines in Map features.</td></tr>`;
+
+    return `<section class="sheet" data-sheet="${esc(sheetKey)}">
+      <div class="map-col">
+        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
+        <div class="map-foot">
+          <span>Ignition unit ${idx + 1} of ${totalUnits}: <b>${esc(unitName)}</b>${usedFallback ? " (showing nearby unlinked firing lines)" : ""}.</span>
+          <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: Plan features, fireguard inventory</span>
+        </div>
+      </div>
+      <div class="info-col">
+        <div class="eyebrow">PMS 484-1 · MAPS · IGNITION UNIT ${idx + 1} OF ${totalUnits}</div>
+        <h1 class="sheet-title">${esc(data.plan.name)} — ${esc(unitName)}</h1>
+        <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}${variant ? ` · ${esc(variant.name)}` : ""}</div>
+        <dl class="kv">
+          <dt>Ignition unit</dt><dd><b>${esc(unitName)}</b> (${idx + 1} of ${totalUnits})</dd>
+          <dt>Unit area</dt><dd>${iu.area_ha ? `${iu.area_ha} ha` : "—"} (of ${data.plan.area_ha || "—"} ha total)</dd>
+          <dt>Rx wind</dt><dd>${degToCompass(windMid)} ${wind.min}–${wind.max}° · ${fmtRange(wSpd, " km/h")} (smoke ${degToCompass(windMid + 180)})</dd>
+          <dt>Firing lines</dt><dd>${activeLines.length} ${usedFallback ? "(auto-matched by location)" : "linked"}</dd>
+        </dl>
+        <div class="sec-h">Firing lines for ${esc(unitName)}</div>
+        <table class="mtable">
+          <thead><tr><th>#</th><th>Line</th><th class="num">Length</th></tr></thead>
+          <tbody>${lineRows}</tbody>
+        </table>
+        <div class="sec-h">Legend</div>
+        <div class="leg-grid">
+          ${legItem("ign_unit", "Active ignition unit")}
+          ${legItem("fire_dir", "Firing line / direction")}
+          ${legItem("burn_line", "Burn unit boundary")}
+          ${legItem("holding_fg", "Holding – fireguard")}
+          ${legItem("contingency", "Contingency line")}
+          ${legItem("escape", "Escape route")}
+          ${legItem("safety", "Safety zone")}
+          ${legItem("anchor", "Anchor pt / test fire")}
+          ${legItem("water", "Water fill point")}
+          ${legItem("dp", "Drop point / ICP")}
         </div>
         <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}${windArrowHtml(windMid, "Rx wind")}</div>
         ${sigFooterHtml(data)}
@@ -1097,10 +1267,33 @@
       });
     };
 
+    const buildTabs = (ignUnits) => {
+      const total = 6 + ignUnits.length;
+      const iuTabs = ignUnits.map((iu, i) => {
+        const lbl = iu.label || `Unit ${String.fromCharCode(65 + i)}`;
+        return `<button type="button" class="mtab" data-sheet="iu-${esc(iu.id)}">2${String.fromCharCode(65 + i)} · ${esc(lbl)}</button>`;
+      }).join("");
+      document.getElementById("mtabs").innerHTML = `
+        <button type="button" class="mtab ${activeSheet === "all" ? "active" : ""}" data-sheet="all">All ${total} Maps</button>
+        <button type="button" class="mtab ${activeSheet === "vicinity" ? "active" : ""}" data-sheet="vicinity">1 · Vicinity</button>
+        <button type="button" class="mtab ${activeSheet === "project" ? "active" : ""}" data-sheet="project">2 · Ignition</button>
+        ${iuTabs}
+        <button type="button" class="mtab ${activeSheet === "fuels" ? "active" : ""}" data-sheet="fuels">3 · Fuels</button>
+        <button type="button" class="mtab ${activeSheet === "values" ? "active" : ""}" data-sheet="values">4 · Values</button>
+        <button type="button" class="mtab ${activeSheet === "smoke" ? "active" : ""}" data-sheet="smoke">5 · Smoke</button>
+        <button type="button" class="mtab ${activeSheet === "behaviour" ? "active" : ""}" data-sheet="behaviour">6 · Behaviour</button>`;
+      document.querySelectorAll(".mtab").forEach((x) => x.classList.toggle("active", x.dataset.sheet === activeSheet));
+    };
+
     const paintSheets = () => {
+      const vid = curVariant ? curVariant.id : null;
+      const ignUnits = featsByKind(data, "ignition_unit", vid);
+      buildTabs(ignUnits);
+      const iuSheets = ignUnits.map((iu, i) => renderIgnitionUnit(data, iu, i, ignUnits.length, curVariant));
       desk.innerHTML = [
         renderVicinity(data),
         renderProject(data, curVariant),
+        ...iuSheets,
         renderFuels(data),
         renderValues(data),
         renderSmoke(data, curVariant),
