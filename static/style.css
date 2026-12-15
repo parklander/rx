@@ -118,6 +118,13 @@ h4 { margin: 16px 0 6px; font-size: 14px; }
 .feat-meta select, .feat-seq { font-size: 12px; padding: 2px 5px; border: 1px solid #c9c4b8; border-radius: 4px; background: #fff; }
 .feat-seq { width: 46px; text-align: center; font-variant-numeric: tabular-nums; }
 .feat-wet { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #1d4ed8; font-weight: 600; cursor: pointer; }
+.fl-seq-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.fl-seq-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fbfaf7; }
+.fl-seq-badge { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 999px; background: #991b1b; color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
+.fl-seq-mv { display: inline-flex; gap: 2px; }
+.fl-seq-mv .btn.small { min-height: 24px; padding: 1px 6px; }
+.fl-seq-lbl { flex: 1; min-width: 110px; font-size: 13px; }
+.fl-seq-row select { width: auto; max-width: 150px; font-size: 12px; padding: 3px 6px; border: 1px solid #c9c4b8; border-radius: 4px; background: #fff; }
 .feat .m { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .hours { display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; margin: 8px 0; }

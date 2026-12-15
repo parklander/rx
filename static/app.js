@@ -799,12 +799,133 @@ function rxRow(r, ro) {
     <td><input name="note" value="${esc(r.note || "")}" ${dis}></td>${ro ? "" : '<td><button class="btn small danger" data-del="1" aria-label="Remove">✕</button></td>'}</tr>`;
 }
 
-// Ignition variants
+// Ignition variants + Firing line sequencer (Element 15)
 function panelVariants(root) {
   const ro = locked() || !can("planner");
-  root.insertAdjacentHTML("beforeend", `<p class="hint">Pre-approved ignition plans by wind direction (the direction the wind comes from).
+  const feats = (S.featuresFC && S.featuresFC.features) || [];
+  const ignUnits = feats.filter((f) => f.properties.kind === "ignition_unit");
+  const variants = S.plan.variants || [];
+  const FIRE_TYPES = [
+    ["blackline", "Blackline"],
+    ["backing", "Backing fire"],
+    ["flanking", "Flanking"],
+    ["strip_head", "Strip head"],
+    ["spot_grid", "Spot / grid"],
+    ["head", "Head fire"],
+  ];
+
+  root.innerHTML = `<div id="fl-seq-box"></div>
+    <h4 style="margin-top:14px">Wind-direction ignition variants</h4>
+    <p class="hint">Pre-approved ignition plans by wind direction (the direction the wind comes from).
     On a burn day the forecast picks the variant; a wind outside every variant is a NO-GO until the plan is amended.</p>
-    ${S.plan.variants.map((v) => variantForm(v, ro)).join("")}${ro ? "" : variantForm({ name: "", wind_dir_min: "", wind_dir_max: "", description: "", firing_sequence: [] }, false, true)}`);
+    ${variants.map((v) => variantForm(v, ro)).join("")}${ro ? "" : variantForm({ name: "", wind_dir_min: "", wind_dir_max: "", description: "", firing_sequence: [] }, false, true)}`;
+
+  // Firing line sequencer
+  const seqBox = root.querySelector("#fl-seq-box");
+  let filterIu = "";
+  const renderSequencer = () => {
+    const allLines = feats.filter((f) => f.properties.kind === "firing_line");
+    if (!allLines.length) {
+      seqBox.innerHTML = `<h4 style="margin-top:0">Firing line sequence</h4>
+        <p class="hint">No firing lines drawn on the map yet. Draw firing lines in <b>Map features</b>, then sequence them here.</p>`;
+      return;
+    }
+    const filtered = allLines
+      .filter((f) => !filterIu || String((f.properties.props || {}).ignition_unit_id || "") === String(filterIu))
+      .sort((a, b) => {
+        const sa = +((a.properties.props || {}).seq || 999);
+        const sb = +((b.properties.props || {}).seq || 999);
+        if (sa !== sb) return sa - sb;
+        return String(a.properties.label || "").localeCompare(String(b.properties.label || ""));
+      });
+
+    const iuOpts = (selId) => `<option value="">— Unit —</option>` + ignUnits.map((u, idx) =>
+      `<option value="${u.id}" ${String(selId || "") === String(u.id) ? "selected" : ""}>${esc(u.properties.label || `Unit ${idx + 1}`)}</option>`
+    ).join("");
+    const varOpts = (selId) => `<option value="">All winds</option>` + variants.map((v) =>
+      `<option value="${v.id}" ${String(selId || "") === String(v.id) ? "selected" : ""}>${esc(v.name)} (${v.wind_dir_min}–${v.wind_dir_max}°)</option>`
+    ).join("");
+    const ftOpts = (sel) => FIRE_TYPES.map(([k, l]) => `<option value="${k}" ${sel === k ? "selected" : ""}>${l}</option>`).join("");
+
+    seqBox.innerHTML = `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+        <h4 style="margin:0">Firing line sequence (${filtered.length})</h4>
+        <span class="spacer"></span>
+        ${ignUnits.length ? `<select id="fl-iu-filter" aria-label="Filter by ignition unit" style="width:auto;padding:3px 7px;font-size:12.5px">
+          <option value="">All ignition units</option>
+          ${ignUnits.map((u, idx) => `<option value="${u.id}" ${String(filterIu) === String(u.id) ? "selected" : ""}>${esc(u.properties.label || `Unit ${idx + 1}`)}</option>`).join("")}
+        </select>` : ""}
+      </div>
+      <p class="hint" style="margin:0 0 8px">Use ↑ / ↓ to order ignition lines (blacklines first, then strip headfires). Order updates the 11×17 maps and .gpkg export.</p>
+      <div class="fl-seq-list">
+        ${filtered.map((f, i) => {
+          const pr = f.properties.props || {};
+          const seqNum = pr.seq || (i + 1);
+          return `<div class="fl-seq-row" data-id="${f.id}">
+            <span class="fl-seq-badge">${seqNum}</span>
+            ${ro ? "" : `<span class="fl-seq-mv">
+              <button type="button" class="btn small" data-mv="-1" ${i === 0 ? "disabled" : ""} title="Move up">↑</button>
+              <button type="button" class="btn small" data-mv="1" ${i === filtered.length - 1 ? "disabled" : ""} title="Move down">↓</button>
+            </span>`}
+            <span class="fl-seq-lbl"><b>${esc(f.properties.label || `Line ${i + 1}`)}</b> <span class="hint">${f.properties.length_m ? Math.round(f.properties.length_m) + " m" : ""}</span></span>
+            <select data-fl="fire_type" aria-label="Pattern" ${ro ? "disabled" : ""}>${ftOpts(pr.fire_type || "strip_head")}</select>
+            ${ignUnits.length ? `<select data-fl="ignition_unit_id" aria-label="Ignition unit" ${ro ? "disabled" : ""}>${iuOpts(pr.ignition_unit_id || "")}</select>` : ""}
+            ${variants.length ? `<select data-fl="variant_id" aria-label="Wind variant" ${ro ? "disabled" : ""}>${varOpts(f.properties.variant_id || "")}</select>` : ""}
+            <label class="feat-wet"><input type="checkbox" data-fl="paired_wetline" ${pr.paired_wetline ? "checked" : ""} ${ro ? "disabled" : ""}> Wetline</label>
+            <button type="button" class="btn small" data-zoom="${f.id}">Zoom</button>
+          </div>`;
+        }).join("")}
+      </div>`;
+
+    const flt = seqBox.querySelector("#fl-iu-filter");
+    if (flt) flt.onchange = () => { filterIu = flt.value; renderSequencer(); };
+
+    seqBox.querySelectorAll("button[data-zoom]").forEach((b) => (b.onclick = () => {
+      const layer = S.planLayer && S.planLayer.getLayers().find((l) => String(l.featureId) === String(b.dataset.zoom));
+      if (layer && layer.getBounds) { S.map.fitBounds(layer.getBounds(), { maxZoom: 16 }); layer.openTooltip(); }
+    }));
+
+    seqBox.querySelectorAll("button[data-mv]").forEach((b) => (b.onclick = async () => {
+      const id = b.closest(".fl-seq-row").dataset.id;
+      const idx = filtered.findIndex((x) => String(x.id) === String(id));
+      const target = idx + (+b.dataset.mv);
+      if (idx < 0 || target < 0 || target >= filtered.length) return;
+      const reordered = [...filtered];
+      const [moved] = reordered.splice(idx, 1);
+      reordered.splice(target, 0, moved);
+      // Persist sequential numbers 1..N for the reordered lines
+      await Promise.all(reordered.map((f, pos) => {
+        const props = { ...(f.properties.props || {}), seq: pos + 1 };
+        f.properties.props = props;
+        return call(() => RX.api(`/api/plans/${S.plan.id}/features/${f.id}`, { method: "PUT", body: { props } }));
+      }));
+      drawPlanFeatures();
+      renderSequencer();
+      toast("Firing sequence updated");
+    }));
+
+    seqBox.querySelectorAll("[data-fl]").forEach((el) => (el.onchange = async () => {
+      const id = el.closest(".fl-seq-row").dataset.id;
+      const feat = feats.find((x) => String(x.id) === String(id));
+      if (!feat) return;
+      const field = el.dataset.fl;
+      const props = { ...(feat.properties.props || {}) };
+      const body = { props };
+      if (field === "variant_id") {
+        body.variant_id = el.value ? +el.value : null;
+      } else if (field === "paired_wetline") {
+        if (el.checked) props.paired_wetline = true; else delete props.paired_wetline;
+      } else {
+        if (el.value) props[field] = el.value; else delete props[field];
+      }
+      await call(() => RX.api(`/api/plans/${S.plan.id}/features/${id}`, { method: "PUT", body }));
+      feat.properties.props = props;
+      if (field === "variant_id") feat.properties.variant_id = body.variant_id;
+      drawPlanFeatures();
+      toast("Updated");
+    }));
+  };
+  renderSequencer();
+
   root.querySelectorAll("form.variant").forEach((f) => (f.onsubmit = async (e) => {
     e.preventDefault();
     const body = { name: f.vname.value, wind_dir_min: +f.dmin.value, wind_dir_max: +f.dmax.value, description: f.desc.value,
