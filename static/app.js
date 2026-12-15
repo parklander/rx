@@ -322,6 +322,7 @@ function renderNav() {
   const nav = document.getElementById("nav");
   const nxCount = ((S.plan.nexus && S.plan.nexus.objectives) || []).length;
   nav.innerHTML = `<div class="nav-sec">Core workflow</div>
+    ${item("bsop", `<span class="dot draft"></span><span class="nc">BS</span><span class="nt">Block Operational Plan</span>`)}
     ${item("nexus", `<span class="dot ${nxCount ? "complete" : "draft"}"></span><span class="nc">NX</span><span class="nt">Objectives &amp; Rx Nexus</span>`)}
     <div class="nav-sec">Plan elements <span class="hint">${done} of ${S.defs.length} complete</span></div>
     ${S.defs.map((d) => { const st = (els[d.code] || {}).status || "empty";
@@ -343,6 +344,7 @@ function renderMain() {
   if (S.prepLayer) { S.map.removeLayer(S.prepLayer); S.prepLayer = null; }
   S.mode = "plan";
   const lock = locked() ? `<div class="locked">This plan is ${S.plan.status} and locked. Use <b>Amend</b> to make a new version.</div>` : "";
+  if (S.sel === "bsop") return BSOP.render(main, lock);
   if (S.sel === "nexus") return Nexus.render(main, lock);
   if (S.sel.startsWith("e-")) return renderElement(main, S.sel.slice(2), lock);
   if (MAP_VIEWS.has(S.sel)) {
