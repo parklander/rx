@@ -64,7 +64,7 @@ async function showList() {
   const plans = await call(() => RX.api("/api/plans"));
   const noBlock = plans.filter((p) => p.area_ha == null && p.status !== "cancelled");
   view.innerHTML = `<div class="ws-bar"><h2>Burn program</h2>${Program.tabs("map")}<span class="meta" id="pstats"></span><span class="spacer"></span>
-      ${can("planner") ? '<button class="btn small" id="importfuels">Import fuels (.zip)</button><button class="btn small" id="importutil">Import utilities (.gpkg)</button><button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
+      ${can("planner") ? '<button class="btn small" id="importfuels">Import fuels (.zip)</button><button class="btn small" id="importutil">Import utilities (.gpkg)</button><button class="btn small" id="importmce">Import MCE (.gpkg)</button><button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
     <div class="ws"><div id="map"></div><div class="side"><div class="tabpanel" id="panel"></div></div></div>`;
   buildMap();
   const filt = new Set(STATUS_ORDER);
@@ -107,6 +107,8 @@ async function showList() {
   if (imp) imp.onclick = () => showImportFuels();
   const impu = document.getElementById("importutil");
   if (impu) impu.onclick = () => showImportUtilities();
+  const impm = document.getElementById("importmce");
+  if (impm) impm.onclick = () => showImportMce();
 }
 function showImportFuels() {
   const panel = document.getElementById("panel");
@@ -197,6 +199,57 @@ function showImportUtilities() {
   };
   document.getElementById("ui-dry").onclick = () => run(true);
   document.getElementById("ui-go").onclick = () => run(false);
+}
+function showImportMce() {
+  const panel = document.getElementById("panel");
+  panel.innerHTML = `<div class="card-form">
+    <h3>Import MCE Base Map (.gpkg)</h3>
+    <p class="hint">Upload an extracted MCE GeoPackage (e.g. <code>mce_shilo_basemap.gpkg</code>). Loads fireguards, roads &amp; trails, restricted areas, water sources, and bivouacs into versioned <code>ops.*</code> layers.</p>
+    <div class="field"><label>MCE GeoPackage (.gpkg or .zip)</label><input type="file" id="mc-file" accept=".gpkg,.zip"></div>
+    <div class="field"><label>Release name</label><input type="text" id="mc-rel" value="MCE21 Ed.15 (CFB Shilo)"></div>
+    <div style="display:flex;gap:12px;margin:8px 0;font-size:13px;flex-wrap:wrap">
+      <label><input type="checkbox" id="mc-wells" checked> Skip MCE wells (keep wells.shp)</label>
+      <label><input type="checkbox" id="mc-air"> Skip CYR airspace</label>
+      <label><input type="checkbox" id="mc-cw"> Include cleared ways as fireguards</label>
+      <label><input type="checkbox" id="mc-rep" checked> Replace prior MCE import</label>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn small" id="mc-dry">Preview (Dry run)</button>
+      <button type="button" class="btn primary small" id="mc-go">Import MCE Ops Layers</button>
+      <button type="button" class="btn small" id="mc-cancel">Cancel</button>
+    </div>
+    <div id="mc-out" style="margin-top:10px"></div>
+  </div>`;
+  document.getElementById("mc-cancel").onclick = () => showList();
+  const run = async (dry) => {
+    const f = document.getElementById("mc-file").files[0];
+    if (!f) return toast("Choose a .gpkg file first.", true);
+    const out = document.getElementById("mc-out");
+    out.innerHTML = `<p class="hint">${dry ? "Previewing" : "Importing"} ${esc(f.name)}…</p>`;
+    const fd = new FormData();
+    fd.append("file", f);
+    fd.append("release", document.getElementById("mc-rel").value || "MCE21 Ed.15 (CFB Shilo)");
+    fd.append("skip_mce_wells", document.getElementById("mc-wells").checked ? "true" : "false");
+    fd.append("skip_airspace", document.getElementById("mc-air").checked ? "true" : "false");
+    fd.append("include_cleared_ways", document.getElementById("mc-cw").checked ? "true" : "false");
+    fd.append("replace_source", document.getElementById("mc-rep").checked ? "true" : "false");
+    fd.append("dry_run", dry ? "true" : "false");
+    try {
+      const r = await fetch("/api/admin/import-mce", { method: "POST", body: fd });
+      const res = await r.json();
+      if (!r.ok) throw new Error(res.detail || `HTTP ${r.status}`);
+      const refs = res.reference_layers ? Object.entries(res.reference_layers).map(([k, v]) => `${k} (${v})`).join(", ") : "";
+      out.innerHTML = `<div class="ok-note">${dry ? "Dry run" : "Imported"}: <b>${res.total_features}</b> features across <b>${res.tables.length}</b> ops layers${res.skipped_filtered ? ` (filtered ${res.skipped_filtered})` : ""}</div>
+        <table class="grid"><thead><tr><th>Layer</th><th>Table</th><th class="num">Features</th><th class="num">Retired</th></tr></thead><tbody>
+        ${res.tables.map((t) => `<tr><td>${esc(t.title)}</td><td><code>${esc(t.table)}</code></td><td class="num">${t.total}</td><td class="num">${t.retired || 0}</td></tr>`).join("")}</tbody></table>
+        ${refs ? `<p class="hint" style="margin-top:6px">Reference-only in GeoPackage (not imported): ${esc(refs)}</p>` : ""}`;
+      if (!dry) toast(`Loaded ${res.total_features} MCE features into ops.* layers`);
+    } catch (e) {
+      out.innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    }
+  };
+  document.getElementById("mc-dry").onclick = () => run(true);
+  document.getElementById("mc-go").onclick = () => run(false);
 }
 function selectBlock(id, zoom) {
   S.selBlock = id;

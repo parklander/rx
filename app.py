@@ -804,3 +804,46 @@ def admin_import_utilities(
         except Exception as e:
             log.warning("Utilities import failed: %s", e)
             raise HTTPException(400, f"Utilities import failed: {e}")
+
+
+@app.post("/api/admin/import-mce")
+def admin_import_mce(
+    file: UploadFile = File(...),
+    release: str = Form("MCE21 Ed.15 (CFB Shilo)"),
+    source: str = Form("MCE_021_15_SHILO_SYMBOLIZED.gdb"),
+    include_cleared_ways: bool = Form(False),
+    skip_airspace: bool = Form(False),
+    skip_mce_wells: bool = Form(True),
+    replace_source: bool = Form(True),
+    dry_run: bool = Form(False),
+    user=Depends(auth.require("planner")),
+):
+    """Upload an MCE base map GeoPackage (.gpkg or .zip) and import Core Rx ops into ops.* tables."""
+    import tempfile
+    import mce_import
+
+    suffix = Path(file.filename or "mce_shilo_basemap.gpkg").suffix.lower()
+    if suffix not in (".gpkg", ".zip"):
+        raise HTTPException(400, "Upload a GeoPackage (.gpkg) or zipped GeoPackage (.zip)")
+    data = file.file.read()
+    if len(data) > 80 * 1024 * 1024:
+        raise HTTPException(413, "File too large (max 80 MB)")
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / (file.filename or f"upload{suffix}")
+        p.write_bytes(data)
+        try:
+            return mce_import.import_file(
+                p,
+                release=release,
+                source=source,
+                include_cleared_ways=include_cleared_ways,
+                skip_airspace=skip_airspace,
+                skip_mce_wells=skip_mce_wells,
+                replace_source=replace_source,
+                dry_run=dry_run,
+                who=user["username"],
+                open_db=False,
+            )
+        except Exception as e:
+            log.warning("MCE import failed: %s", e)
+            raise HTTPException(400, f"MCE import failed: {e}")
