@@ -219,6 +219,64 @@ def layer_add(name: str, body: dict = Body(...), user=Depends(auth.require("plan
     return {"feature_id": str(fid)}
 
 
+@app.get("/api/layers/{name}/rows")
+def layer_rows(name: str, q: Optional[str] = None, user=Depends(auth.require("planner"))):
+    """Lightweight attribute-only listing of active features in a state layer for the Data Editor."""
+    meta = _layer(name, user)
+    if meta["kind"] != "state":
+        raise HTTPException(400, "event layers are append-only")
+    extra = ""
+    if name == "ops.water_source":
+        extra = " and coalesce(change_note, '') not like '%%[MCE_%%' and coalesce(seasonal_note, '') not like '%%[MCE_%%'"
+    rows = db.all(
+        f"""select feature_id::text as feature_id, change_note, changed_by, lower(valid) as valid_from,
+                   to_jsonb(t) - 'geom' - 'row_id' - 'valid' - 'recorded' - 'feature_id'
+                     - 'change_note' - 'changed_by' - 'release_id' as attrs
+            from {name} t
+            where upper_inf(recorded) and upper_inf(valid){extra}
+            limit 2000""",
+    )
+    out = [db._plain(r) for r in rows]
+    if q:
+        ql = q.strip().lower()
+        out = [r for r in out if ql in json.dumps(r["attrs"]).lower()]
+    out.sort(key=lambda r: str((r["attrs"] or {}).get("name") or (r["attrs"] or {}).get("species") or "").lower())
+    return {"layer": name, "title": meta["title"], "rows": out}
+
+
+@app.patch("/api/layers/{name}/features/{fid}")
+def layer_patch(name: str, fid: str, body: dict = Body(...), user=Depends(auth.require("planner"))):
+    """Update only attributes of an existing state feature, preserving its exact PostGIS geometry."""
+    meta = _layer(name, user)
+    if meta["kind"] != "state":
+        raise HTTPException(400, "event records are append-only")
+    attrs = body.get("attrs") or {}
+    if not isinstance(attrs, dict) or not attrs:
+        raise HTTPException(400, "attrs required")
+    cur = db.one(
+        f"""select to_jsonb(t) - 'geom' - 'row_id' - 'valid' - 'recorded' - 'feature_id'
+                     - 'change_note' - 'changed_by' - 'release_id' as attrs,
+                   ST_AsGeoJSON(geom)::json as geom
+            from {name} t
+            where feature_id = %s::uuid and upper_inf(recorded) and upper_inf(valid)""",
+        (fid,),
+    )
+    if not cur:
+        raise HTTPException(404, "active feature not found")
+    merged = dict(cur["attrs"] or {})
+    for k, v in attrs.items():
+        if k in merged:
+            merged[k] = v
+    merged["geom"] = cur["geom"]
+    note = body.get("note") or "Edited in Data Editor"
+    with db.tx() as c:
+        c.execute(
+            "select meta.vwrite(%s::regclass, %s::uuid, %s, now(), %s, %s, null)",
+            (name, fid, db.jsonb(merged), note, user["username"]),
+        )
+    return {"feature_id": fid, "attrs": {k: v for k, v in merged.items() if k != "geom"}}
+
+
 @app.put("/api/layers/{name}/features/{fid}")
 def layer_update(name: str, fid: str, body: dict = Body(...), user=Depends(auth.require("planner"))):
     meta = _layer(name, user)
