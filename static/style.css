@@ -68,6 +68,10 @@ table.list tr.row:hover td { background: #faf9f6; }
 .ws-bar h2 { font-size: 18px; margin: 0; white-space: nowrap; }
 .ws-bar .meta { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .ws-bar .spacer { flex: 1; }
+.load-menu { position: fixed; z-index: 1200; min-width: 240px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.16); padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.load-menu button { text-align: left; background: none; border: 0; border-radius: 6px; padding: 8px 10px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--fg, #111); display: flex; flex-direction: column; gap: 2px; }
+.load-menu button span { font-size: 11px; font-weight: 400; color: var(--muted); }
+.load-menu button:hover, .load-menu button:focus-visible { background: var(--bg, #f4f4f2); outline: none; }
 #map { height: 100%; min-height: 300px; }
 .side { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }

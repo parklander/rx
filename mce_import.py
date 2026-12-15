@@ -269,15 +269,15 @@ def import_file(
                 recs = by_table[tbl]
                 if replace_source:
                     old = c.execute(
-                        f"select feature_id from {tbl} "
-                        "where recorded @> now() and valid @> now() "
-                        "and (changed_by = %s or change_note like %s)",
-                        (who, f"%[{source}]%"),
+                        f"select feature_id, greatest(lower(valid), %s::timestamptz) as retire_at from {tbl} "
+                        "where upper_inf(recorded) and upper_inf(valid) "
+                        "and change_note like %s",
+                        (valid_from, f"%[{source}]%"),
                     ).fetchall()
                     for row in old:
                         c.execute(
                             f"select meta.vretire('{tbl}'::regclass, %s::uuid, %s::timestamptz, %s, %s)",
-                            (row["feature_id"], valid_from, f"Replaced by {release}", who),
+                            (row["feature_id"], row["retire_at"], f"Replaced by {release}", who),
                         )
                     tinfo["retired"] = len(old)
 

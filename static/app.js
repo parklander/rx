@@ -64,7 +64,7 @@ async function showList() {
   const plans = await call(() => RX.api("/api/plans"));
   const noBlock = plans.filter((p) => p.area_ha == null && p.status !== "cancelled");
   view.innerHTML = `<div class="ws-bar"><h2>Burn program</h2>${Program.tabs("map")}<span class="meta" id="pstats"></span><span class="spacer"></span>
-      ${can("planner") ? '<button class="btn small" id="importfuels">Import fuels (.zip)</button><button class="btn small" id="importutil">Import utilities (.gpkg)</button><button class="btn small" id="importmce">Import MCE (.gpkg)</button><button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
+      ${can("planner") ? '<button class="btn small" id="loaddata" aria-haspopup="menu" aria-expanded="false">Load data ▾</button><button class="btn primary small" id="addblock">Add burn block</button>' : ""}</div>
     <div class="ws"><div id="map"></div><div class="side"><div class="tabpanel" id="panel"></div></div></div>`;
   buildMap();
   const filt = new Set(STATUS_ORDER);
@@ -103,12 +103,35 @@ async function showList() {
   render();
   const add = document.getElementById("addblock");
   if (add) add.onclick = () => { S.map.pm.enableDraw("Polygon", { continueDrawing: false }); toast("Draw the burn block on the map. Click the first point to finish; Esc cancels."); };
-  const imp = document.getElementById("importfuels");
-  if (imp) imp.onclick = () => showImportFuels();
-  const impu = document.getElementById("importutil");
-  if (impu) impu.onclick = () => showImportUtilities();
-  const impm = document.getElementById("importmce");
-  if (impm) impm.onclick = () => showImportMce();
+  const ld = document.getElementById("loaddata");
+  if (ld) ld.onclick = (e) => {
+    e.stopPropagation();
+    const existing = document.getElementById("load-menu");
+    if (existing) { existing.remove(); ld.setAttribute("aria-expanded", "false"); return; }
+    const rect = ld.getBoundingClientRect();
+    const menu = document.createElement("div");
+    menu.id = "load-menu";
+    menu.className = "load-menu";
+    menu.setAttribute("role", "menu");
+    menu.style.top = `${rect.bottom + 4}px`;
+    menu.style.right = `${Math.max(8, window.innerWidth - rect.right)}px`;
+    menu.innerHTML = `<button type="button" role="menuitem" data-act="fuels">Fuel map (.zip)<span>Crosswalked FBP fuel classes</span></button>
+      <button type="button" role="menuitem" data-act="util">Utilities (.gpkg)<span>APWA utilities &amp; range wells</span></button>
+      <button type="button" role="menuitem" data-act="mce">MCE base map (.gpkg)<span>Fireguards, roads, ranges, water, bivouacs</span></button>`;
+    const close = () => { menu.remove(); ld.setAttribute("aria-expanded", "false"); document.removeEventListener("click", close); document.removeEventListener("keydown", onKey); };
+    const onKey = (ev) => { if (ev.key === "Escape") close(); };
+    menu.onclick = (ev) => {
+      const b = ev.target.closest("button[data-act]");
+      if (!b) return;
+      close();
+      if (b.dataset.act === "fuels") showImportFuels();
+      else if (b.dataset.act === "util") showImportUtilities();
+      else if (b.dataset.act === "mce") showImportMce();
+    };
+    document.body.appendChild(menu);
+    ld.setAttribute("aria-expanded", "true");
+    setTimeout(() => { document.addEventListener("click", close); document.addEventListener("keydown", onKey); }, 0);
+  };
 }
 function showImportFuels() {
   const panel = document.getElementById("panel");
