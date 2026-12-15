@@ -43,7 +43,18 @@ RX.PARAMS = {
 
 RX.featureLayer = (fc, onEach) => L.geoJSON(fc, {
   style: (f) => {
-    const k = RX.KINDS[f.properties.kind] || RX.KINDS.other;
+    const p = f.properties || {}, pr = p.props || {};
+    const k = RX.KINDS[p.kind] || RX.KINDS.other;
+    if (p.kind === "holding_line" && pr.holding_type === "wetline") {
+      return { color: "#1d4ed8", weight: 4.5, dashArray: "8 5", opacity: 0.95 };
+    }
+    if (p.kind === "firing_line") {
+      const ft = pr.fire_type || "strip_head";
+      const dash = ft === "blackline" || ft === "backing" || ft === "head" ? null : ft === "spot_grid" ? "2 6" : "8 5";
+      const color = ft === "blackline" ? "#7f1d1d" : ft === "flanking" ? "#ea580c" : "#c62828";
+      const weight = ft === "blackline" || ft === "head" ? 4 : 3;
+      return { color, weight, dashArray: dash, opacity: 0.95 };
+    }
     return { color: k.color, weight: k.weight || 2, dashArray: k.dash, fillColor: k.fill || k.color, fillOpacity: k.fillOpacity ?? 0.1 };
   },
   pointToLayer: (f, ll) => {
@@ -51,9 +62,14 @@ RX.featureLayer = (fc, onEach) => L.geoJSON(fc, {
     return L.marker(ll, { icon: L.divIcon({ className: "rx-pt", html: `<span style="background:${k.color}">${RX.esc(k.symbol)}</span><b>${RX.esc(f.properties.label || "")}</b>`, iconSize: null }) });
   },
   onEachFeature: (f, l) => {
-    const p = f.properties, k = RX.KINDS[p.kind] || RX.KINDS.other;
+    const p = f.properties, pr = p.props || {}, k = RX.KINDS[p.kind] || RX.KINDS.other;
     const m = p.area_ha ? `${p.area_ha} ha` : (p.length_m ? `${Math.round(p.length_m)} m` : "");
-    l.bindTooltip(`<b>${RX.esc(p.label || k.label)}</b><br>${RX.esc(k.label)}${m ? " · " + m : ""}`, { sticky: true });
+    const extra = [];
+    if (pr.seq) extra.push(`Step ${pr.seq}`);
+    if (pr.fire_type) extra.push(pr.fire_type.replace(/_/g, " "));
+    if (pr.paired_wetline) extra.push("paired wetline");
+    if (pr.holding_type === "wetline") extra.push("wet line");
+    l.bindTooltip(`<b>${RX.esc(p.label || k.label)}</b><br>${RX.esc(k.label)}${extra.length ? " · " + RX.esc(extra.join(" · ")) : ""}${m ? " · " + m : ""}`, { sticky: true });
     if (onEach) onEach(f, l);
   },
 });

@@ -219,16 +219,140 @@
 
   function parseWindRange(data, variant) {
     if (variant && variant.wind_dir_min != null && variant.wind_dir_max != null) {
-      return { min: +variant.wind_dir_min, max: +variant.wind_dir_max, source: variant.name };
+      return { min: +variant.wind_dir_min, max: +variant.wind_dir_max, source: variant.name, isDefault: false };
     }
     const wd = (data.prescription || []).find((p) => p.param === "wind_dir_deg");
     if (wd && wd.low != null && wd.high != null) {
-      return { min: +wd.low, max: +wd.high, source: "Prescription" };
+      return { min: +wd.low, max: +wd.high, source: "El. 7 Prescription", isDefault: false };
     }
     const e19 = (data.elements && data.elements["19"]) || {};
     const m = String(e19.transport || "").match(/(\d{1,3})\D+(\d{1,3})/);
-    if (m) return { min: +m[1], max: +m[2], source: "Element 19" };
-    return { min: 200, max: 250, source: "Default SW" };
+    if (m) return { min: +m[1], max: +m[2], source: "Element 19", isDefault: false };
+    return { min: 200, max: 250, source: "Default SW (not set)", isDefault: true };
+  }
+
+  function rxSummaryLine(data) {
+    const parts = [];
+    const t = rxParam(data, "temp_c"), rh = rxParam(data, "rh_pct"), ff = rxParam(data, "ffmc"), isi = rxParam(data, "isi");
+    if (t) parts.push(`T ${fmtRange(t, "°C")}`);
+    if (rh) parts.push(`RH ${fmtRange(rh, "%")}`);
+    if (ff) parts.push(`FFMC ${fmtRange(ff)}`);
+    if (isi) parts.push(`ISI ${fmtRange(isi)}`);
+    return parts.length ? parts.join(" · ") : "Set bounds in Element 7 Prescription";
+  }
+
+  // On-map cartographic wind direction banner + arrow (top-right inside map frame)
+  function windOverlaySvg(W, wind, wSpd) {
+    const mid = (wind.min + wind.max) / 2;
+    const rot = (mid + 180) % 360; // points in direction wind blows
+    const bw = 206, bh = 74, bx = W - bw - 14, by = 14;
+    const strokeCol = wind.isDefault ? "#b26a00" : "#1c1f22";
+    return `<g transform="translate(${bx}, ${by})">
+      <rect x="0" y="0" width="${bw}" height="${bh}" rx="6" fill="rgba(255,255,255,0.93)" stroke="${strokeCol}" stroke-width="1.5"/>
+      <g transform="translate(30, 37) rotate(${rot})">
+        <circle cx="0" cy="0" r="21" fill="#f3f1ea" stroke="#c9c4b8" stroke-width="1"/>
+        <line x1="0" y1="15" x2="0" y2="-9" stroke="#1c1f22" stroke-width="3" stroke-linecap="round"/>
+        <path d="M0 -17 L7 -5 L-7 -5 Z" fill="#c2410c"/>
+      </g>
+      <text x="60" y="21" font-size="9.5" font-weight="800" letter-spacing="0.6" fill="#9a4b2a">RX WIND DIRECTION</text>
+      <text x="60" y="38" font-size="13" font-weight="800" fill="#1c1f22">${degToCompass(mid)} ${wind.min}–${wind.max}° · ${esc(fmtRange(wSpd, " km/h"))}</text>
+      <text x="60" y="53" font-size="9.8" fill="#3d444b">Blows toward ${degToCompass(mid + 180)} (${Math.round((mid + 180) % 360)}°)</text>
+      <text x="60" y="66" font-size="8.8" font-weight="600" fill="${wind.isDefault ? "#b26a00" : "#5d6670"}">${esc(wind.source)}</text>
+    </g>`;
+  }
+
+  const FIRE_TYPE_LABELS = {
+    blackline: "Blackline",
+    backing: "Backing",
+    flanking: "Flanking",
+    strip_head: "Strip head",
+    spot_grid: "Spot / grid",
+    head: "Head fire",
+  };
+
+  function sortFiringLines(lines) {
+    return [...(lines || [])].sort((a, b) => {
+      const sa = +((a.props || {}).seq || 999);
+      const sb = +((b.props || {}).seq || 999);
+      if (sa !== sb) return sa - sb;
+      return String(a.label || "").localeCompare(String(b.label || ""));
+    });
+  }
+
+  function renderHoldingLinesSvg(lines, p) {
+    let out = "";
+    for (const f of lines || []) {
+      const d = gjToPath(f.gj, p);
+      if (!d) continue;
+      const isWet = (f.props || {}).holding_type === "wetline";
+      if (isWet) {
+        out += `<path d="${d}" fill="none" stroke="#1f6fb2" stroke-width="4.2" stroke-dasharray="8 4" stroke-linecap="round"/>`;
+      } else {
+        out += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="5.5" stroke-linecap="round"/>`;
+      }
+    }
+    return out;
+  }
+
+  function offsetLinePath(gj, p, offsetPx) {
+    const shiftLine = (coords) => {
+      if (!coords || coords.length < 2) return "";
+      const pts = coords.map(([e, n]) => [p.x(e), p.y(n)]);
+      const out = pts.map((pt, i) => {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy) || 1;
+        return [pt[0] - (dy / len) * offsetPx, pt[1] + (dx / len) * offsetPx];
+      });
+      return out.map((pt, i) => (i === 0 ? "M" : "L") + pt[0].toFixed(1) + " " + pt[1].toFixed(1)).join("");
+    };
+    if (!gj) return "";
+    if (gj.type === "LineString") return shiftLine(gj.coordinates);
+    if (gj.type === "MultiLineString") return gj.coordinates.map(shiftLine).join(" ");
+    return "";
+  }
+
+  function renderFiringLinesSvg(lines, p, prefix, showBadges = true) {
+    let out = "";
+    sortFiringLines(lines).forEach((f, idx) => {
+      const d = gjToPath(f.gj, p);
+      if (!d) return;
+      const pr = f.props || {};
+      const ft = pr.fire_type || "strip_head";
+      const seq = pr.seq || (idx + 1);
+      // Paired wetline parallel to the firing line (prevents head fire where no fuel-free barrier exists)
+      if (pr.paired_wetline) {
+        const wd = offsetLinePath(f.gj, p, 5.5) || d;
+        out += `<path d="${wd}" fill="none" stroke="#1d4ed8" stroke-width="2.6" stroke-dasharray="6 4" stroke-linecap="round"/>`;
+      }
+      if (ft === "blackline") {
+        out += `<path d="${d}" fill="none" stroke="#1c1f22" stroke-width="6" stroke-linecap="round" opacity="0.35"/>`;
+        out += `<path d="${d}" fill="none" stroke="#7f1d1d" stroke-width="3.2" marker-end="url(#${prefix}-firearr)"/>`;
+      } else if (ft === "backing") {
+        out += `<path d="${d}" fill="none" stroke="#991b1b" stroke-width="3" marker-end="url(#${prefix}-firearr)"/>`;
+      } else if (ft === "flanking") {
+        out += `<path d="${d}" fill="none" stroke="#ea580c" stroke-width="2.8" stroke-dasharray="8 4" marker-end="url(#${prefix}-firearr)"/>`;
+      } else if (ft === "spot_grid") {
+        out += `<path d="${d}" fill="none" stroke="#c62828" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round" marker-end="url(#${prefix}-firearr)"/>`;
+      } else if (ft === "head") {
+        out += `<path d="${d}" fill="none" stroke="#b91c1c" stroke-width="4" marker-end="url(#${prefix}-firearr)"/>`;
+      } else {
+        out += `<path d="${d}" fill="none" stroke="#dc2626" stroke-width="2.8" stroke-dasharray="8 4" marker-end="url(#${prefix}-firearr)"/>`;
+      }
+      if (showBadges) {
+        const pt = gjPoint(f.gj);
+        if (pt) {
+          const x = p.x(pt[0]), y = p.y(pt[1]);
+          const lbl = [f.label || "", FIRE_TYPE_LABELS[ft] || "", pr.paired_wetline ? "+Wet" : ""].filter(Boolean).join(" · ");
+          out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9.5" fill="#991b1b" stroke="#fff" stroke-width="1.6"/>
+            <text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">${esc(String(seq))}</text>`;
+          if (lbl) {
+            out += `<text x="${(x + 12).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="10" font-weight="700" fill="#7f1d1d" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(lbl)}</text>`;
+          }
+        }
+      }
+    });
+    return out;
   }
 
   function degToCompass(deg) {
@@ -332,9 +456,10 @@
       burn_solid: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="#b3261e" stroke="#1c1f22" stroke-width="1.2"/></svg>`,
       burn_line: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1c1f22" stroke-width="2.5"/></svg>`,
       ign_unit: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#c62828" stroke-width="1.8" stroke-dasharray="4 2"/></svg>`,
-      fire_dir: `<svg width="20" height="12"><line x1="1" y1="6" x2="14" y2="6" stroke="#c62828" stroke-width="1.8"/><path d="M13 3L19 6L13 9Z" fill="#c62828"/></svg>`,
+      blackline: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1c1f22" stroke-width="5" opacity="0.3"/><line x1="1" y1="6" x2="19" y2="6" stroke="#7f1d1d" stroke-width="2.4"/></svg>`,
+      fire_dir: `<svg width="20" height="12"><line x1="1" y1="6" x2="14" y2="6" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 2"/><path d="M13 3L19 6L13 9Z" fill="#dc2626"/></svg>`,
       holding_fg: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#8b5a2b" stroke-width="4"/></svg>`,
-      holding_wet: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1f6fb2" stroke-width="2.6" stroke-dasharray="4 2"/></svg>`,
+      holding_wet: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1d4ed8" stroke-width="2.6" stroke-dasharray="4 2"/></svg>`,
       contingency: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#e08a00" stroke-width="2.6" stroke-dasharray="5 3"/></svg>`,
       cont_area: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="rgba(224,138,0,0.12)" stroke="#e08a00" stroke-width="1.5" stroke-dasharray="4 2"/></svg>`,
       trigger: `<svg width="20" height="12"><path d="M10 1L15 6L10 11L5 6Z" fill="#e08a00" stroke="#1c1f22" stroke-width="1"/></svg>`,
@@ -541,23 +666,19 @@
           <text x="${x.toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${esc(badge)}</text>`;
       }
     });
-    // Lines: holding, contingency, firing, escape
-    for (const f of featsByKind(data, "holding_line", vid)) {
-      const d = gjToPath(f.gj, p);
-      if (d) svg += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="5.5" stroke-linecap="round"/>`;
-    }
+    // Lines: holding (fireguard & wetline), contingency, sequenced firing lines + paired wetlines, escape
+    svg += renderHoldingLinesSvg(featsByKind(data, "holding_line", vid), p);
     for (const f of featsByKind(data, "contingency_line", vid)) {
       const d = gjToPath(f.gj, p);
       if (d) svg += `<path d="${d}" fill="none" stroke="#e08a00" stroke-width="3.6" stroke-dasharray="8 5" stroke-linecap="round"/>`;
     }
-    for (const f of featsByKind(data, "firing_line", vid)) {
-      const d = gjToPath(f.gj, p);
-      if (d) svg += `<path d="${d}" fill="none" stroke="#c62828" stroke-width="2.6" marker-end="url(#prj-firearr)"/>`;
-    }
+    svg += renderFiringLinesSvg(featsByKind(data, "firing_line", vid), p, "prj", true);
     for (const f of featsByKind(data, "escape_route", vid)) {
       const d = gjToPath(f.gj, p);
       if (d) svg += `<path d="${d}" fill="none" stroke="#2e7d32" stroke-width="2.6" stroke-dasharray="6 4" marker-end="url(#prj-escarr)"/>`;
     }
+    // On-map wind direction overlay badge
+    svg += windOverlaySvg(W, wind, wSpd);
     // Point features
     const drawPt = (kind, fn) => {
       for (const f of featsByKind(data, kind, vid)) {
@@ -599,7 +720,8 @@
           <dt>Fuels</dt><dd>${esc(fuelStr)}</dd>
           <dt>Holding</dt><dd>${esc(holdList.slice(0, 110))}</dd>
           <dt>Contingency</dt><dd>${esc(contList.slice(0, 90))}</dd>
-          <dt>Rx wind</dt><dd>${degToCompass(windMid)} ${wind.min}–${wind.max}° · ${fmtRange(wSpd, " km/h")} (smoke ${degToCompass(windMid + 180)})</dd>
+          <dt>Rx wind</dt><dd><b>${degToCompass(windMid)} ${wind.min}–${wind.max}° · ${fmtRange(wSpd, " km/h")}</b> (smoke ${degToCompass(windMid + 180)})</dd>
+          <dt>Rx bounds</dt><dd>${esc(rxSummaryLine(data))}</dd>
         </dl>
         <div class="sec-h">Firing sequence</div>
         <ol class="steps-ol">${seqSteps.slice(0, 5).map((s) => `<li>${esc(s)}</li>`).join("")}</ol>
@@ -607,8 +729,10 @@
         <div class="leg-grid">
           ${legItem("burn_line", "Burn unit boundary")}
           ${legItem("ign_unit", "Ignition unit")}
-          ${legItem("fire_dir", "Firing direction")}
+          ${legItem("blackline", "Blackline / backing")}
+          ${legItem("fire_dir", "Strip head / firing")}
           ${legItem("holding_fg", "Holding – fireguard")}
+          ${legItem("holding_wet", "Wetline (holding/paired)")}
           ${legItem("contingency", "Contingency line")}
           ${legItem("escape", "Escape route")}
           ${legItem("safety", "Safety zone")}
@@ -616,8 +740,6 @@
           ${legItem("water", "Water fill point")}
           ${legItem("dp", "Drop point / ICP")}
           ${legItem("road", "Road")}
-          ${legItem("lookout", "Lookout")}
-          ${legItem("power", "Power line")}
           ${legItem("impact", "Impact area – no access")}
         </div>
         <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}${windArrowHtml(windMid, "Rx wind")}</div>
@@ -697,11 +819,8 @@
       const x = p.x(iupt[0]), y = p.y(iupt[1]);
       svg += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="middle" font-size="14" font-weight="800" fill="#8c1d18" stroke="#f3f1ea" stroke-width="4" paint-order="stroke">${esc(unitName)}</text>`;
     }
-    // Holding, contingency, escape lines
-    for (const f of featsByKind(data, "holding_line", vid)) {
-      const d = gjToPath(f.gj, p);
-      if (d) svg += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="5.5" stroke-linecap="round"/>`;
-    }
+    // Holding (fireguard & wetline), contingency, escape lines
+    svg += renderHoldingLinesSvg(featsByKind(data, "holding_line", vid), p);
     for (const f of featsByKind(data, "contingency_line", vid)) {
       const d = gjToPath(f.gj, p);
       if (d) svg += `<path d="${d}" fill="none" stroke="#e08a00" stroke-width="3.5" stroke-dasharray="8 5" stroke-linecap="round"/>`;
@@ -710,17 +829,11 @@
       const d = gjToPath(f.gj, p);
       if (d) svg += `<path d="${d}" fill="none" stroke="#2e7d32" stroke-width="2.6" stroke-dasharray="6 4" marker-end="url(#${prefix}-escarr)"/>`;
     }
-    // Linked firing lines for this ignition unit
-    activeLines.forEach((f, li) => {
-      const d = gjToPath(f.gj, p);
-      if (d) svg += `<path d="${d}" fill="none" stroke="#b91c1c" stroke-width="3.2" marker-end="url(#${prefix}-firearr)"/>`;
-      const pt = gjPoint(f.gj);
-      if (pt) {
-        const x = p.x(pt[0]), y = p.y(pt[1]);
-        const lbl = f.label || `L-${li + 1}`;
-        svg += `<text x="${x.toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="middle" font-size="11.5" font-weight="800" fill="#991b1b" stroke="#f3f1ea" stroke-width="3.5" paint-order="stroke">${esc(lbl)}</text>`;
-      }
-    });
+    // Sequenced firing lines + paired wetlines for this ignition unit
+    const sortedActive = sortFiringLines(activeLines);
+    svg += renderFiringLinesSvg(sortedActive, p, prefix, true);
+    // On-map wind direction overlay badge
+    svg += windOverlaySvg(W, wind, wSpd);
     // Point features
     const drawPt = (kind, fn) => {
       for (const f of featsByKind(data, kind, vid)) {
@@ -734,16 +847,20 @@
     drawPt("drop_point", (x, y, l) => `<rect x="${(x - 5.5).toFixed(1)}" y="${(y - 5.5).toFixed(1)}" width="11" height="11" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${(x + 8).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "DP / ICP")}</text>`);
     drawPt("lookout", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">L</text>`);
 
-    const lineRows = activeLines.map((f, li) =>
-      `<tr><td>${li + 1}</td><td>${esc(f.label || `Line ${li + 1}`)}</td><td class="num">${f.length_m ? Math.round(f.length_m) + " m" : "—"}</td></tr>`
-    ).join("") || `<tr><td colspan="3" style="color:#5d6670">No firing lines linked yet. Link lines in Map features.</td></tr>`;
+    const lineRows = sortedActive.map((f, li) => {
+      const pr = f.props || {};
+      const seq = pr.seq || (li + 1);
+      const ft = FIRE_TYPE_LABELS[pr.fire_type] || "Strip head";
+      const wet = pr.paired_wetline ? '<b style="color:#1d4ed8">Yes</b>' : "—";
+      return `<tr><td><b>${seq}</b></td><td>${esc(f.label || `Line ${seq}`)}</td><td>${esc(ft)}</td><td>${wet}</td><td class="num">${f.length_m ? Math.round(f.length_m) + " m" : "—"}</td></tr>`;
+    }).join("") || `<tr><td colspan="5" style="color:#5d6670">No firing lines linked yet. Link lines in Map features.</td></tr>`;
 
     return `<section class="sheet" data-sheet="${esc(sheetKey)}">
       <div class="map-col">
         <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
         <div class="map-foot">
           <span>Ignition unit ${idx + 1} of ${totalUnits}: <b>${esc(unitName)}</b>${usedFallback ? " (showing nearby unlinked firing lines)" : ""}.</span>
-          <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: Plan features, fireguard inventory</span>
+          <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: Plan features, Element 7 Prescription</span>
         </div>
       </div>
       <div class="info-col">
@@ -751,20 +868,21 @@
         <h1 class="sheet-title">${esc(data.plan.name)} — ${esc(unitName)}</h1>
         <div class="sheet-sub">${esc(data.plan.admin_unit)} · ${esc(data.plan.planned_window || "Planned window TBD")} · Plan #${data.plan.id}${variant ? ` · ${esc(variant.name)}` : ""}</div>
         <dl class="kv">
-          <dt>Ignition unit</dt><dd><b>${esc(unitName)}</b> (${idx + 1} of ${totalUnits})</dd>
-          <dt>Unit area</dt><dd>${iu.area_ha ? `${iu.area_ha} ha` : "—"} (of ${data.plan.area_ha || "—"} ha total)</dd>
-          <dt>Rx wind</dt><dd>${degToCompass(windMid)} ${wind.min}–${wind.max}° · ${fmtRange(wSpd, " km/h")} (smoke ${degToCompass(windMid + 180)})</dd>
-          <dt>Firing lines</dt><dd>${activeLines.length} ${usedFallback ? "(auto-matched by location)" : "linked"}</dd>
+          <dt>Ignition unit</dt><dd><b>${esc(unitName)}</b> (${idx + 1} of ${totalUnits}) · ${iu.area_ha ? `${iu.area_ha} ha` : "—"}</dd>
+          <dt>Rx wind</dt><dd><b>${degToCompass(windMid)} ${wind.min}–${wind.max}° · ${fmtRange(wSpd, " km/h")}</b> (smoke ${degToCompass(windMid + 180)})</dd>
+          <dt>Rx bounds</dt><dd>${esc(rxSummaryLine(data))}</dd>
         </dl>
-        <div class="sec-h">Firing lines for ${esc(unitName)}</div>
+        <div class="sec-h">Sequenced firing lines (${sortedActive.length})</div>
         <table class="mtable">
-          <thead><tr><th>#</th><th>Line</th><th class="num">Length</th></tr></thead>
+          <thead><tr><th>#</th><th>Line</th><th>Pattern</th><th>Wetline</th><th class="num">Len</th></tr></thead>
           <tbody>${lineRows}</tbody>
         </table>
         <div class="sec-h">Legend</div>
         <div class="leg-grid">
           ${legItem("ign_unit", "Active ignition unit")}
-          ${legItem("fire_dir", "Firing line / direction")}
+          ${legItem("blackline", "Blackline / backing")}
+          ${legItem("fire_dir", "Strip head / firing")}
+          ${legItem("holding_wet", "Wetline (holding/paired)")}
           ${legItem("burn_line", "Burn unit boundary")}
           ${legItem("holding_fg", "Holding – fireguard")}
           ${legItem("contingency", "Contingency line")}
@@ -823,10 +941,7 @@
       if (d) svg += `<path d="${d}" fill="#b3261e" fill-opacity="0.10" stroke="#1c1f22" stroke-width="2.8"/>`;
     }
     // Holding & contingency lines & escape routes
-    for (const f of featsByKind(data, "holding_line")) {
-      const d = gjToPath(f.gj, p);
-      if (d) svg += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="5" stroke-linecap="round"/>`;
-    }
+    svg += renderHoldingLinesSvg(featsByKind(data, "holding_line"), p);
     for (const f of featsByKind(data, "contingency_line")) {
       const d = gjToPath(f.gj, p);
       if (d) svg += `<path d="${d}" fill="none" stroke="#e08a00" stroke-width="4" stroke-dasharray="9 5" stroke-linecap="round"/>`;

@@ -394,19 +394,30 @@ def plan_export_gpkg(pid: int, user=Depends(auth.current_user)):
 
         line_rows = _wkb_query("""
             select f.kind, coalesce(f.label, '') as label, f.variant_id,
+                   coalesce(v.name, '') as wind_variant,
+                   v.wind_dir_min, v.wind_dir_max,
                    coalesce(f.props->>'ignition_unit_id', '') as ignition_unit_id,
                    coalesce(iu.label, '') as ignition_unit_label,
+                   nullif(f.props->>'seq', '')::int as seq,
+                   coalesce(f.props->>'fire_type', '') as fire_type,
+                   coalesce((f.props->>'paired_wetline')::boolean, false) as paired_wetline,
+                   coalesce(f.props->>'holding_type', '') as holding_type,
                    round(ST_Length(f.geom::geography)::numeric) as length_m,
                    ST_AsBinary(ST_Force2D(ST_Transform(f.geom, 3158))) as wkb
             from plans.feature f
             left join plans.feature iu
               on iu.plan_id = f.plan_id and iu.kind = 'ignition_unit'
              and iu.id::text = f.props->>'ignition_unit_id'
+            left join plans.ignition_variant v
+              on v.plan_id = f.plan_id and v.id = f.variant_id
             where f.plan_id = %s and f.kind in ('holding_line', 'contingency_line', 'firing_line', 'escape_route')
         """, (pid,))
         _write_gpkg_layer(out_path, "plan_lines", line_rows, [
             ("kind", "str"), ("label", "str"), ("variant_id", "int"),
-            ("ignition_unit_id", "str"), ("ignition_unit_label", "str"), ("length_m", "float"),
+            ("wind_variant", "str"), ("wind_dir_min", "float"), ("wind_dir_max", "float"),
+            ("ignition_unit_id", "str"), ("ignition_unit_label", "str"),
+            ("seq", "int"), ("fire_type", "str"), ("paired_wetline", "str"), ("holding_type", "str"),
+            ("length_m", "float"),
         ], "MultiLineString")
 
         pt_rows = _wkb_query("""

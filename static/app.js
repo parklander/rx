@@ -607,9 +607,18 @@ async function onDrawn(e) {
   if (!kind) return;
   const label = prompt(`Label for this ${RX.KINDS[kind].label.toLowerCase()}`, "") ?? "";
   const props = {};
-  if (kind === "firing_line" && S.drawUnitId) props.ignition_unit_id = S.drawUnitId;
-  S.drawUnitId = null;
-  await call(() => RX.api(`/api/plans/${S.plan.id}/features`, { method: "POST", body: { kind, label, props, geom: gj } }));
+  let variant_id = null;
+  if (kind === "firing_line") {
+    if (S.drawUnitId) props.ignition_unit_id = S.drawUnitId;
+    if (S.drawFireType) props.fire_type = S.drawFireType;
+    if (S.drawSeq) props.seq = +S.drawSeq;
+    if (S.drawWetline) props.paired_wetline = true;
+    if (S.drawVariantId) variant_id = +S.drawVariantId;
+  } else if (kind === "holding_line" && S.drawHoldType) {
+    props.holding_type = S.drawHoldType;
+  }
+  S.drawUnitId = S.drawFireType = S.drawSeq = S.drawWetline = S.drawVariantId = S.drawHoldType = null;
+  await call(() => RX.api(`/api/plans/${S.plan.id}/features`, { method: "POST", body: { kind, label, variant_id, props, geom: gj } }));
   toast("Saved"); showPlan(S.plan.id);
 }
 
@@ -618,48 +627,106 @@ function panelFeatures(root) {
   const ro = locked() || !can("planner");
   const feats = S.featuresFC.features;
   const ignUnits = feats.filter((f) => f.properties.kind === "ignition_unit");
-  const iuOpts = (selId) => `<option value="">— No ignition unit —</option>` + ignUnits.map((u, idx) =>
+  const variants = S.plan.variants || [];
+  const FIRE_TYPES = [
+    ["blackline", "Blackline"],
+    ["backing", "Backing fire"],
+    ["flanking", "Flanking"],
+    ["strip_head", "Strip head"],
+    ["spot_grid", "Spot / grid"],
+    ["head", "Head fire"],
+  ];
+  const HOLD_TYPES = [
+    ["fireguard", "Fireguard / road"],
+    ["wetline", "Wet line"],
+    ["natural", "Natural barrier"],
+  ];
+  const iuOpts = (selId) => `<option value="">— Unit —</option>` + ignUnits.map((u, idx) =>
     `<option value="${u.id}" ${String(selId || "") === String(u.id) ? "selected" : ""}>${esc(u.properties.label || `Unit ${idx + 1}`)}</option>`
   ).join("");
+  const varOpts = (selId) => `<option value="">All winds</option>` + variants.map((v) =>
+    `<option value="${v.id}" ${String(selId || "") === String(v.id) ? "selected" : ""}>${esc(v.name)} (${v.wind_dir_min}–${v.wind_dir_max}°)</option>`
+  ).join("");
+  const ftOpts = (sel) => FIRE_TYPES.map(([k, l]) => `<option value="${k}" ${sel === k ? "selected" : ""}>${l}</option>`).join("");
+  const htOpts = (sel) => HOLD_TYPES.map(([k, l]) => `<option value="${k}" ${(sel || "fireguard") === k ? "selected" : ""}>${l}</option>`).join("");
+  const nextSeq = feats.filter((f) => f.properties.kind === "firing_line").length + 1;
+
   root.insertAdjacentHTML("beforeend", `${ro ? "" : `<div class="row-actions"><select id="nk" aria-label="Feature type">${Object.entries(RX.KINDS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select>
-      ${ignUnits.length ? `<select id="nk-iu" aria-label="Link to ignition unit" hidden>${iuOpts("")}</select>` : ""}
-      <button class="btn primary" id="draw">Draw on map</button></div><p class="hint">Pick a type, then click on the map to draw it. Lines and polygons finish on the first or last point.</p>`}
+      <button class="btn primary" id="draw">Draw on map</button></div>
+      <div class="feat-draw-opts" id="nk-fl-opts" hidden>
+        ${ignUnits.length ? `<select id="nk-iu" aria-label="Ignition unit">${iuOpts("")}</select>` : ""}
+        <input id="nk-seq" type="number" min="1" max="99" value="${nextSeq}" title="Ignition sequence #" aria-label="Sequence #" style="width:58px">
+        <select id="nk-ft" aria-label="Firing pattern">${ftOpts("blackline")}</select>
+        ${variants.length ? `<select id="nk-var" aria-label="Wind variant">${varOpts("")}</select>` : ""}
+        <label class="chipbox" style="padding:3px 8px;font-size:12px"><input type="checkbox" id="nk-wet"><span>Pair wetline</span></label>
+      </div>
+      <div class="feat-draw-opts" id="nk-hl-opts" hidden>
+        <select id="nk-ht" aria-label="Holding line type">${htOpts("fireguard")}</select>
+      </div>
+      <p class="hint">Pick a type, then click on the map to draw it. Lines and polygons finish on the first or last point.</p>`}
     ${Object.keys(RX.KINDS).map((k) => {
-      const fs = feats.filter((f) => f.properties.kind === k); if (!fs.length) return "";
+      let fs = feats.filter((f) => f.properties.kind === k); if (!fs.length) return "";
+      if (k === "firing_line") fs = [...fs].sort((a, b) => (+((a.properties.props || {}).seq || 999)) - (+((b.properties.props || {}).seq || 999)));
       return `<h4>${RX.KINDS[k].label}</h4>` + fs.map((f) => {
-        const linkedId = (f.properties.props || {}).ignition_unit_id || "";
-        const linkCtl = k === "firing_line" && ignUnits.length
-          ? `<select class="feat-iu" data-act="link-iu" aria-label="Ignition unit" ${ro ? "disabled" : ""}>${iuOpts(linkedId)}</select>`
-          : "";
-        return `<div class="feat" data-id="${f.id}"><span class="sw" style="background:${RX.KINDS[k].color}"></span>
-        <span class="lbl">${esc(f.properties.label || "—")}</span>${linkCtl}<span class="m">${f.properties.area_ha ? f.properties.area_ha + " ha" : f.properties.length_m ? Math.round(f.properties.length_m) + " m" : ""}</span>
-        <button class="btn small" data-act="zoom">Zoom</button>${ro ? "" : `<button class="btn small" data-act="edit">Edit shape</button><button class="btn small danger" data-act="del" aria-label="Delete">✕</button>`}</div>`;
+        const pr = f.properties.props || {};
+        const flMeta = k === "firing_line" ? `<div class="feat-meta">
+          <input type="number" min="1" max="99" class="feat-seq" data-act="fl-seq" value="${pr.seq || ""}" placeholder="#" title="Ignition sequence #" ${ro ? "disabled" : ""}>
+          <select class="feat-iu" data-act="fl-type" aria-label="Firing pattern" ${ro ? "disabled" : ""}>${ftOpts(pr.fire_type || "strip_head")}</select>
+          ${ignUnits.length ? `<select class="feat-iu" data-act="link-iu" aria-label="Ignition unit" ${ro ? "disabled" : ""}>${iuOpts(pr.ignition_unit_id || "")}</select>` : ""}
+          ${variants.length ? `<select class="feat-iu" data-act="fl-var" aria-label="Wind variant" ${ro ? "disabled" : ""}>${varOpts(f.properties.variant_id || "")}</select>` : ""}
+          <label class="feat-wet" title="Pair a wetline along this ignition line"><input type="checkbox" data-act="fl-wet" ${pr.paired_wetline ? "checked" : ""} ${ro ? "disabled" : ""}> Wetline</label>
+        </div>` : "";
+        const hlMeta = k === "holding_line" ? `<select class="feat-iu" data-act="hl-type" aria-label="Holding type" ${ro ? "disabled" : ""}>${htOpts(pr.holding_type)}</select>` : "";
+        return `<div class="feat-wrap" data-id="${f.id}"><div class="feat" data-id="${f.id}"><span class="sw" style="background:${k === "holding_line" && pr.holding_type === "wetline" ? "#1d4ed8" : RX.KINDS[k].color}"></span>
+        <span class="lbl">${esc(f.properties.label || "—")}</span>${hlMeta}<span class="m">${f.properties.area_ha ? f.properties.area_ha + " ha" : f.properties.length_m ? Math.round(f.properties.length_m) + " m" : ""}</span>
+        <button class="btn small" data-act="zoom">Zoom</button>${ro ? "" : `<button class="btn small" data-act="edit">Edit shape</button><button class="btn small danger" data-act="del" aria-label="Delete">✕</button>`}</div>${flMeta}</div>`;
       }).join("");
     }).join("")}`);
   const nk = document.getElementById("nk");
-  const nkIu = document.getElementById("nk-iu");
-  if (nk && nkIu) {
-    const syncIu = () => { nkIu.hidden = nk.value !== "firing_line"; };
-    nk.onchange = syncIu;
-    syncIu();
+  const flOpts = document.getElementById("nk-fl-opts");
+  const hlOpts = document.getElementById("nk-hl-opts");
+  if (nk) {
+    const syncOpts = () => {
+      if (flOpts) flOpts.hidden = nk.value !== "firing_line";
+      if (hlOpts) hlOpts.hidden = nk.value !== "holding_line";
+    };
+    nk.onchange = syncOpts;
+    syncOpts();
   }
   const draw = document.getElementById("draw");
   if (draw) draw.onclick = () => {
     S.drawKind = nk.value;
-    S.drawUnitId = (S.drawKind === "firing_line" && nkIu && nkIu.value) ? nkIu.value : null;
+    S.drawUnitId = (document.getElementById("nk-iu") || {}).value || null;
+    S.drawFireType = (document.getElementById("nk-ft") || {}).value || "blackline";
+    S.drawSeq = (document.getElementById("nk-seq") || {}).value || null;
+    S.drawWetline = !!(document.getElementById("nk-wet") || {}).checked;
+    S.drawVariantId = (document.getElementById("nk-var") || {}).value || null;
+    S.drawHoldType = (document.getElementById("nk-ht") || {}).value || "fireguard";
     const shape = RX.KINDS[S.drawKind].draw;
     S.map.pm.enableDraw(shape, { continueDrawing: false });
     toast(`Drawing a ${RX.KINDS[S.drawKind].label.toLowerCase()}. Esc cancels.`);
   };
-  root.querySelectorAll('select[data-act="link-iu"]').forEach((sel) => (sel.onchange = async () => {
-    const id = sel.closest(".feat").dataset.id;
+  const saveFeatMeta = async (el, patch) => {
+    const id = el.closest("[data-id]").dataset.id;
     const feat = feats.find((x) => String(x.id) === String(id));
-    const props = { ...((feat && feat.properties && feat.properties.props) || {}) };
-    if (sel.value) props.ignition_unit_id = sel.value; else delete props.ignition_unit_id;
-    await call(() => RX.api(`/api/plans/${S.plan.id}/features/${id}`, { method: "PUT", body: { props } }));
-    if (feat) feat.properties.props = props;
-    toast(sel.value ? "Linked firing line to ignition unit" : "Unlinked firing line");
-  }));
+    const props = { ...((feat && feat.properties && feat.properties.props) || {}), ...(patch.props || {}) };
+    Object.keys(props).forEach((k) => { if (props[k] === null || props[k] === "" || props[k] === false) delete props[k]; });
+    const body = { props };
+    if ("variant_id" in patch) body.variant_id = patch.variant_id ? +patch.variant_id : null;
+    await call(() => RX.api(`/api/plans/${S.plan.id}/features/${id}`, { method: "PUT", body }));
+    if (feat) {
+      feat.properties.props = props;
+      if ("variant_id" in patch) feat.properties.variant_id = body.variant_id;
+    }
+    drawPlanFeatures();
+    toast("Updated");
+  };
+  root.querySelectorAll('[data-act="link-iu"]').forEach((el) => (el.onchange = () => saveFeatMeta(el, { props: { ignition_unit_id: el.value || null } })));
+  root.querySelectorAll('[data-act="fl-type"]').forEach((el) => (el.onchange = () => saveFeatMeta(el, { props: { fire_type: el.value } })));
+  root.querySelectorAll('[data-act="fl-seq"]').forEach((el) => (el.onchange = () => saveFeatMeta(el, { props: { seq: el.value ? +el.value : null } })));
+  root.querySelectorAll('[data-act="fl-wet"]').forEach((el) => (el.onchange = () => saveFeatMeta(el, { props: { paired_wetline: el.checked } })));
+  root.querySelectorAll('[data-act="fl-var"]').forEach((el) => (el.onchange = () => saveFeatMeta(el, { variant_id: el.value || null })));
+  root.querySelectorAll('[data-act="hl-type"]').forEach((el) => (el.onchange = () => saveFeatMeta(el, { props: { holding_type: el.value } })));
   root.querySelectorAll(".feat button").forEach((b) => (b.onclick = async () => {
     const id = b.closest(".feat").dataset.id;
     const layer = S.planLayer.getLayers().find((l) => l.featureId === id);
