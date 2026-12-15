@@ -125,7 +125,7 @@ def import_file(
             info = pyogrio.read_info(gpkg_path, layer=layer_name)
             feat_count = int(info.get("features", 0))
 
-            if low in ("water_bodies", "watercourses"):
+            if low in ("water_bodies", "watercourses", "training_facilities"):
                 ref_layers[low] = feat_count
                 continue
             if low == "cleared_ways":

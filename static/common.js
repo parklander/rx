@@ -93,6 +93,15 @@ RX.layerStyle = (meta) => (f) => {
     const fillOpacity = aban ? 0.08 : (s.fill ? (high ? 0.28 : 0.18) : 0.12);
     return { color, weight, dashArray, opacity, fillColor: color, fillOpacity };
   }
+  if (meta.name === "ops.fireguard") {
+    return { color: s.color || "#8b5a2b", weight: 3.5, dashArray: "2 6", lineCap: "round", opacity: 0.95 };
+  }
+  if (meta.name === "ops.road") {
+    const rc = p.road_class || "range_road";
+    if (rc === "highway") return { color: "#444", weight: 3.5, opacity: 0.95 };
+    if (rc === "trail") return { color: s.color || "#6e6e6e", weight: 1.8, dashArray: "5 4", opacity: 0.85 };
+    return { color: s.color || "#5a5a5a", weight: 2.5, opacity: 0.9 };
+  }
   if (meta.name === "infra.asset") color = { high: "#d84315", moderate: "#f2a900", low: "#888" }[p.vulnerability] || color;
   if (meta.name === "fuels.fuel_class") color = {
     mixed_grass: "#c9b458", grass_juniper: "#8fa83a", juniper: "#3f6b3a", aspen: "#8c9428", shrub: "#a87a50",
@@ -281,7 +290,38 @@ RX.bindWellPopup = (layer, props) => {
   return true;
 };
 
-RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
+const GENERIC_ROAD_NAMES = new Set([
+  "road", "range road", "trail", "cart track", "foot trail", "tank trail", "street",
+  "fair weather", "hard surface 1lane", "hard surface 2lane", "hard surface 4lane",
+  "loose surface 1lane", "loose surface 2lane", "loose surface 4lane", "divided highway",
+]);
+function _lineLength(geom) {
+  if (!geom || !geom.coordinates) return 0;
+  const lines = geom.type === "MultiLineString" ? geom.coordinates : geom.type === "LineString" ? [geom.coordinates] : [];
+  let sum = 0;
+  for (const pts of lines) {
+    for (let i = 1; i < pts.length; i++) {
+      const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1];
+      sum += Math.hypot(dx, dy);
+    }
+  }
+  return sum;
+}
+
+RX.landscapeLayer = (meta, fc) => {
+  const labeledRoads = new Set();
+  if (meta.name === "ops.road" && fc && Array.isArray(fc.features)) {
+    const best = new Map();
+    fc.features.forEach((f, idx) => {
+      const nm = String((f.properties || {}).name || "").trim();
+      if (!nm || GENERIC_ROAD_NAMES.has(nm.toLowerCase())) return;
+      const len = _lineLength(f.geometry);
+      const prev = best.get(nm.toLowerCase());
+      if (!prev || len > prev.len) best.set(nm.toLowerCase(), { idx, len });
+    });
+    for (const v of best.values()) labeledRoads.add(fc.features[v.idx]);
+  }
+  return L.geoJSON(fc, {
   style: RX.layerStyle(meta),
   pointToLayer: (f, ll) => {
     const st = RX.layerStyle(meta)(f);
@@ -314,6 +354,9 @@ RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
     if ((meta.name === "ops.water_source" || meta.name === "utilities.water") && p.well_key && RX.bindWellPopup(l, p)) {
       return;
     }
+    if (meta.name === "ops.road" && labeledRoads.has(f)) {
+      l.bindTooltip(RX.esc(p.name), { permanent: true, direction: "center", className: "road-label" });
+    }
     const name = p.name || p.species || p.fuel_class || p.plot_code || p.kind || meta.title;
     const custom = RX.popupLines(meta, p);
     const bits = custom != null ? custom : Object.entries(p).filter(([k, v]) => v !== null && v !== "" && !["feature_id", "row_id", "valid", "release_id", "changed_by", "source_event", "id", "event_id", "recorded_by", "recorded_at"].includes(k))
@@ -321,6 +364,7 @@ RX.landscapeLayer = (meta, fc) => L.geoJSON(fc, {
     l.bindPopup(`<b>${RX.esc(name)}</b><br><span style="color:#666">${RX.esc(meta.title)}</span><br>${bits}`);
   },
 });
+};
 
 RX.basemaps = () => ({
   "Imagery": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Esri, Maxar, Earthstar Geographics" }),
