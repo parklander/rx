@@ -106,8 +106,12 @@ def render(plan, defs, overlay, features=None):
                 elif src == "values":
                     vals = [x["properties"] for x in overlay.get("features", []) if x["properties"]["layer"] not in ("fuels.fuel_class", "ops.road", "ops.fireguard")]
                     if vals:
+                        grouped = {}
+                        for x in vals:
+                            k = (x.get("name") or x.get("species") or x.get("kind") or "", x["layer"], x.get("vulnerability") or x.get("measure") or x.get("status") or "", x["zone"])
+                            grouped[k] = grouped.get(k, 0) + 1
                         doc.add_heading(label, level=2)
-                        table(["Value", "Layer", "Detail", "Where"], [[x.get("name") or x.get("species") or x.get("kind"), x["layer"], x.get("vulnerability") or x.get("measure") or x.get("status") or "", x["zone"]] for x in vals])
+                        table(["Value", "Layer", "Detail", "Where"], [[f"{k[0]} [{n}]" if n > 1 else k[0], k[1], k[2], k[3]] for k, n in grouped.items()])
                 elif src == "receptors":
                     if plan.get("receptors"):
                         doc.add_heading(label, level=2)

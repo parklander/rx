@@ -383,7 +383,18 @@ function autoHtml(src, live) {
     case "values": {
       const v = S.overlay.features.map((f) => f.properties).filter((x) => !["fuels.fuel_class", "ops.road", "ops.fireguard"].includes(x.layer));
       const title = (n) => (S.layers.find((l) => l.name === n) || {}).title || n;
-      return v.length ? `<table class="grid"><thead><tr><th>Value</th><th>Layer</th><th>Detail</th><th>Where</th></tr></thead><tbody>${v.map((x) => `<tr><td>${esc(x.name || x.species || x.kind || "")}${x.grid_id ? " · " + esc(x.grid_id) : ""}</td><td>${esc(title(x.layer))}</td><td>${esc(x.vulnerability || x.measure || x.status || "")}</td><td>${x.zone}</td></tr>`).join("")}</tbody></table>` : '<span class="hint">Nothing recorded in the unit or contingency area.</span>';
+      const groups = new Map();
+      for (const x of v) {
+        const val = `${x.name || x.species || x.kind || ""}${x.grid_id ? " · " + x.grid_id : ""}`;
+        const lyr = title(x.layer);
+        const det = x.vulnerability || x.measure || x.status || "";
+        const z = x.zone || "";
+        const key = `${val}\0${lyr}\0${det}\0${z}`;
+        const g = groups.get(key);
+        if (g) g.count++; else groups.set(key, { val, lyr, det, z, count: 1 });
+      }
+      const rows = [...groups.values()];
+      return rows.length ? `<table class="grid"><thead><tr><th>Value</th><th>Layer</th><th>Detail</th><th>Where</th></tr></thead><tbody>${rows.map((g) => `<tr><td>${esc(g.val)}${g.count > 1 ? ` <span class="badge draft">[${g.count}]</span>` : ""}</td><td>${esc(g.lyr)}</td><td>${esc(g.det)}</td><td>${esc(g.z)}</td></tr>`).join("")}</tbody></table>` : '<span class="hint">Nothing recorded in the unit or contingency area.</span>';
     }
     case "terrain": {
       const t = S.terrain;
