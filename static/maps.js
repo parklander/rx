@@ -912,10 +912,10 @@
     const waterList = data.layers.water || [];
 
     let svg = hatchDefs("cnt");
-    // Subtle fuels underneath
+    // Fuel classes underneath
     for (const f of data.layers.fuels || []) {
       const d = gjToPath(f.gj, p);
-      if (d) svg += `<path d="${d}" fill="${fuelColor(f.fuel_class)}" fill-opacity="0.18" stroke="none"/>`;
+      if (d) svg += `<path d="${d}" fill="${fuelColor(f.fuel_class)}" fill-opacity="0.28" stroke="none"/>`;
     }
     // Restricted areas, CYR (blue dashed), CFB Shilo Boundary (black dash-dot)
     svg += renderRestrictedSvg(data.layers.vicinity_restricted || data.layers.restricted, p, "cnt", true, false);
@@ -997,6 +997,14 @@
         : `<tr><td colspan="3" style="color:#5d6670">Add trigger points / MAPs in Element 17.</td></tr>`);
 
     const minRes = (e17.resources || []).map((r) => `${r.resource}${r.response_min ? ` (${r.response_min} min)` : ""}`).filter(Boolean).join(" · ");
+    const cfRows = (data.contingency_fuels && data.contingency_fuels.length)
+      ? data.contingency_fuels
+      : (data.fuels_summary || []).map((r) => ({ fuel_class: r.fuel_class, ha: r.unit_ha }));
+    const cfTotal = cfRows.reduce((a, r) => a + (+r.ha || 0), 0);
+    const cfLegend = cfRows.filter((r) => (+r.ha || 0) > 0).slice(0, 8).map((r) => {
+      const pct = cfTotal ? Math.round(((+r.ha || 0) / cfTotal) * 100) : 0;
+      return `<div class="leg-item"><span class="sw-cell" style="background:${fuelColor(r.fuel_class)}"></span><span>${esc(fuelLabel(r.fuel_class))} · <b>${pct}%</b></span></div>`;
+    }).join("");
 
     return `<section class="sheet" data-sheet="contingency">
       <div class="map-col">
@@ -1039,6 +1047,7 @@
           ${legItem("road", "Road / access")}
           ${legItem("cyr", "CYR airspace")}
         </div>
+        ${cfLegend ? `<div class="sec-h">Fuel types (contingency area)</div><div class="leg-grid">${cfLegend}</div>` : ""}
         <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}</div>
         ${sigFooterHtml(data)}
       </div>

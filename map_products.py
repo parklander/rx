@@ -183,6 +183,35 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
         group by fuel_class order by unit_ha desc nulls last
     """, (k_ts, pid))
 
+    contingency_fuels = _safe_query("""
+        with k as (select %s::timestamptz t),
+        ca as (
+          select coalesce(
+            (select ST_Union(geom) from plans.feature where plan_id = %s and kind = 'contingency_area'),
+            (select ST_Union(geom) from plans.feature where plan_id = %s and kind = 'burn_unit')
+          ) g
+        ),
+        f as (
+          select fc.fuel_class, ST_MakeValid(ST_Intersection(fc.geom, ca.g)) as geom, fc.row_id
+          from fuels.fuel_class fc, k, ca
+          where ca.g is not null and fc.recorded @> k.t and fc.valid @> k.t
+            and fc.geom && ca.g and ST_Intersects(fc.geom, ca.g)
+        ),
+        ranked as (
+          select f1.fuel_class,
+                 ST_Difference(f1.geom, coalesce((
+                   select ST_Union(f2.geom) from f f2
+                   where f2.row_id <> f1.row_id and ST_Area(f2.geom) < ST_Area(f1.geom)
+                     and f1.geom && f2.geom and ST_Intersects(f1.geom, f2.geom)
+                 ), ST_SetSRID('GEOMETRYCOLLECTION EMPTY'::geometry, 4326))) g
+          from f f1
+        )
+        select fuel_class,
+               round((sum(ST_Area(ranked.g::geography))/10000)::numeric, 1) as ha
+        from ranked
+        group by fuel_class order by ha desc nulls last
+    """, (k_ts, pid, pid))
+
     # Smoke receptors within 30 km in UTM 14N
     receptors = _safe_query("""
         with u as (select ST_Transform(ST_SetSRID(ST_MakePoint(%s, %s), 32614), 4326) g)
@@ -217,7 +246,7 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
         "bivouac": _state_layer_utm("ops.bivouac", "name", cx, cy, local_r, k_ts, limit=100),
         "infra": _state_layer_utm("infra.asset", "name, kind, vulnerability", cx, cy, local_r, k_ts, limit=300),
         "electric": _state_layer_utm("utilities.electric", "name, placement, status, vulnerability", cx, cy, local_r, k_ts, simplify_m=2, limit=400),
-        "fuels": _state_layer_utm("fuels.fuel_class", "fuel_class", cx, cy, local_r, k_ts, simplify_m=4, limit=600),
+        "fuels": _state_layer_utm("fuels.fuel_class", "fuel_class", cx, cy, max(local_r, cont_span), k_ts, simplify_m=4, limit=800),
         "treatments": _event_layer_utm("fuels.treatment", "kind, occurred_on, note", cx, cy, local_r, simplify_m=4, limit=150),
         "plots": _event_layer_utm("fuels.plot", "plot_code, fuel_class, curing_pct, load_kg_m2, sampled_on", cx, cy, local_r, limit=150),
         "test_fires": _event_layer_utm("fuels.test_fire", "occurred_at, fuel_class, result, spread_note", cx, cy, local_r, limit=100),
@@ -261,6 +290,7 @@ def plan_map_pack(pid: int, user=Depends(auth.current_user)):
         "signatures": signatures,
         "features": features,
         "fuels_summary": fuels_summary,
+        "contingency_fuels": contingency_fuels,
         "receptors": receptors,
         "layers": layers,
     }
