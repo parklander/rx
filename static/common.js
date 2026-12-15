@@ -102,6 +102,15 @@ RX.layerStyle = (meta) => (f) => {
     if (rc === "trail") return { color: s.color || "#6e6e6e", weight: 1.8, dashArray: "5 4", opacity: 0.85 };
     return { color: s.color || "#5a5a5a", weight: 2.5, opacity: 0.9 };
   }
+  if (meta.name === "ops.restricted_area") {
+    const nm = String(p.name || "");
+    if (/^CYR\b|CYR\d/i.test(nm)) {
+      return { color: "#1d4ed8", weight: 2.2, dashArray: "8 5", fill: false, fillOpacity: 0, opacity: 0.95 };
+    }
+    if (/shilo.*boundary|canadian forces base shilo|rta.*boundary|base.*boundary/i.test(nm)) {
+      return { color: "#1c1f22", weight: 2.6, dashArray: "12 5 2 5", fill: false, fillOpacity: 0, opacity: 0.95 };
+    }
+  }
   if (meta.name === "infra.asset") color = { high: "#d84315", moderate: "#f2a900", low: "#888" }[p.vulnerability] || color;
   if (meta.name === "fuels.fuel_class") color = {
     mixed_grass: "#c9b458", grass_juniper: "#8fa83a", juniper: "#3f6b3a", aspen: "#8c9428", shrub: "#a87a50",

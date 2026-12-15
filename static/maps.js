@@ -269,6 +269,48 @@
     return out;
   }
 
+  function isCyr(name) { return /^CYR\b|CYR\d/i.test(String(name || "")); }
+  function isBoundary(name) { return /shilo.*boundary|canadian forces base shilo|rta.*boundary|base.*boundary/i.test(String(name || "")); }
+
+  function renderRestrictedSvg(items, p, prefix, showLabels = false, isSmoke = false) {
+    let out = "";
+    const drawOrder = [...(items || [])].sort((a, b) => {
+      const rank = (x) => (isBoundary(x.name) ? 2 : isCyr(x.name) ? 1 : 0);
+      return rank(a) - rank(b);
+    });
+    for (const r of drawOrder) {
+      const d = gjToPath(r.gj, p);
+      if (!d) continue;
+      if (isCyr(r.name)) {
+        out += `<path d="${d}" fill="none" stroke="#1d4ed8" stroke-width="2.2" stroke-dasharray="8 5"/>`;
+        if (showLabels && r.name) {
+          const pt = gjPoint(r.gj);
+          if (pt) out += `<text x="${p.x(pt[0]).toFixed(1)}" y="${(p.y(pt[1]) - 6).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(r.name)}</text>`;
+        }
+      } else if (isBoundary(r.name)) {
+        out += `<path d="${d}" fill="${isSmoke ? "#ece7d8" : "none"}" ${isSmoke ? 'fill-opacity="0.45"' : ""} stroke="#1c1f22" stroke-width="2.5" stroke-dasharray="12 5 2 5"/>`;
+        if (showLabels) {
+          const pt = gjPoint(r.gj);
+          if (pt) out += `<text x="${p.x(pt[0]).toFixed(1)}" y="${(p.y(pt[1]) + 18).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">CFB Shilo RTA Boundary</text>`;
+        }
+      } else {
+        if (isSmoke) continue;
+        out += `<path d="${d}" fill="url(#${prefix}-impact)" stroke="#a63a3a" stroke-width="1.4"/>`;
+        if (showLabels && r.name) {
+          const pt = gjPoint(r.gj);
+          if (pt) out += `<text x="${p.x(pt[0]).toFixed(1)}" y="${p.y(pt[1]).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#7a1f1f" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(r.name)}</text>`;
+        }
+      }
+    }
+    return out;
+  }
+
+  function draftWatermarkHtml(data) {
+    const st = String((data.plan && data.plan.status) || "draft").toLowerCase();
+    if (st === "approved" || st === "implemented" || st === "closed") return "";
+    return `<div class="draft-wm" aria-hidden="true">DRAFT</div>`;
+  }
+
   function legSym(kind) {
     const map = {
       burn_solid: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="#b3261e" stroke="#1c1f22" stroke-width="1.2"/></svg>`,
@@ -288,6 +330,8 @@
       highway: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#4a463d" stroke-width="4.5"/><line x1="1" y1="6" x2="19" y2="6" stroke="#d49b1a" stroke-width="2.5"/></svg>`,
       power: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#333" stroke-width="1.3"/><circle cx="10" cy="6" r="2" fill="#333"/></svg>`,
       impact: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="#f9e6e6" stroke="#a63a3a" stroke-width="1"/><line x1="4" y1="10" x2="12" y2="2" stroke="#a63a3a" stroke-width="1"/><line x1="10" y1="10" x2="18" y2="2" stroke="#a63a3a" stroke-width="1"/></svg>`,
+      cyr: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1d4ed8" stroke-width="2.2" stroke-dasharray="5 3"/></svg>`,
+      boundary: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1c1f22" stroke-width="2.2" stroke-dasharray="6 2 2 2"/></svg>`,
       ch: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="#efe6fa" stroke="#7b52ab" stroke-width="1"/><line x1="4" y1="2" x2="12" y2="10" stroke="#7b52ab" stroke-width="1"/></svg>`,
       ring: `<svg width="20" height="12"><circle cx="10" cy="6" r="4.5" fill="none" stroke="#7a756c" stroke-width="1.2" stroke-dasharray="2 2"/></svg>`,
       plot: `<svg width="20" height="12"><circle cx="10" cy="6" r="4" fill="#fff" stroke="#1c1f22" stroke-width="1.4"/></svg>`,
@@ -322,16 +366,8 @@
     const dps = featsByKind(data, "drop_point");
 
     let svg = hatchDefs("vic");
-    // Restricted / impact areas
-    for (const r of data.layers.vicinity_restricted || []) {
-      const d = gjToPath(r.gj, p);
-      if (!d) continue;
-      svg += `<path d="${d}" fill="url(#vic-impact)" stroke="#a63a3a" stroke-width="1.4"/>`;
-      const pt = gjPoint(r.gj);
-      if (pt && r.name) {
-        svg += `<text x="${p.x(pt[0]).toFixed(1)}" y="${p.y(pt[1]).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#7a1f1f" stroke="#f3f1ea" stroke-width="3" paint-order="stroke">${esc(r.name)}</text>`;
-      }
-    }
+    // Restricted / impact areas, CYR (blue dashed, no fill), and CFB Shilo Boundary (black dash-dot)
+    svg += renderRestrictedSvg(data.layers.vicinity_restricted, p, "vic", true, false);
     // Roads
     svg += renderRoadsSvg(data.layers.vicinity_roads, p, 10);
     // Distance rings: 2 km and 5 km
@@ -379,7 +415,7 @@
 
     return `<section class="sheet" data-sheet="vicinity">
       <div class="map-col">
-        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg></div>
+        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
         <div class="map-foot">
           <span>${data.plan.demo ? '<span class="note-tag">DEMO</span> — notional geometry. ' : ""}Generated from live rx GIS layers.</span>
           <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: Base GIS, range roads</span>
@@ -410,7 +446,9 @@
         <div class="sec-h">Legend</div>
         <div class="leg-grid">
           ${legItem("burn_solid", "Burn unit")}
-          ${legItem("impact", "Restricted / impact")}
+          ${legItem("boundary", "CFB Shilo boundary")}
+          ${legItem("cyr", "CYR airspace")}
+          ${legItem("impact", "Impact area")}
           ${legItem("highway", "Highway")}
           ${legItem("road", "Range road")}
           ${legItem("ring", "Distance ring (2 / 5 km)")}
@@ -439,11 +477,8 @@
       const d = gjToPath(f.gj, p);
       if (d) svg += `<path d="${d}" fill="${fuelColor(f.fuel_class)}" fill-opacity="0.24" stroke="none"/>`;
     }
-    // Restricted areas
-    for (const r of data.layers.restricted || []) {
-      const d = gjToPath(r.gj, p);
-      if (d) svg += `<path d="${d}" fill="url(#prj-impact)" stroke="#a63a3a" stroke-width="1.3"/>`;
-    }
+    // Restricted areas, CYR, and CFB Shilo Boundary
+    svg += renderRestrictedSvg(data.layers.restricted, p, "prj", false, false);
     // Critical habitat exclusions
     for (const ch of data.layers.critical_habitat || []) {
       const d = gjToPath(ch.gj, p);
@@ -531,7 +566,7 @@
 
     return `<section class="sheet" data-sheet="project">
       <div class="map-col">
-        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg></div>
+        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
         <div class="map-foot">
           <span>${data.plan.demo ? '<span class="note-tag">DEMO</span> — notional geometry. ' : ""}${variant ? `Ignition variant: ${esc(variant.name)}.` : "Project & ignition plan."}</span>
           <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: Plan features, fireguard inventory</span>
@@ -631,7 +666,7 @@
 
     return `<section class="sheet" data-sheet="fuels">
       <div class="map-col">
-        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg></div>
+        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
         <div class="map-foot">
           <span>${data.plan.demo ? '<span class="note-tag">DEMO</span> — notional fuels. ' : ""}Fuel classes from versioned fuels layer.</span>
           <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: fuels.fuel_class, fuels.plot</span>
@@ -681,11 +716,8 @@
       const d = gjToPath(ch.gj, p);
       if (d) svg += `<path d="${d}" fill="url(#val-ch)" stroke="#7b52ab" stroke-width="1.3"/>`;
     }
-    // Restricted / impact areas
-    for (const r of data.layers.restricted || []) {
-      const d = gjToPath(r.gj, p);
-      if (d) svg += `<path d="${d}" fill="url(#val-impact)" stroke="#a63a3a" stroke-width="1.3"/>`;
-    }
+    // Restricted / impact areas, CYR, and CFB Shilo Boundary
+    svg += renderRestrictedSvg(data.layers.restricted, p, "val", false, false);
     // Roads & power lines
     svg += renderRoadsSvg(data.layers.roads, p, 5);
     for (const el of data.layers.electric || []) {
@@ -747,7 +779,7 @@
 
     return `<section class="sheet" data-sheet="values">
       <div class="map-col">
-        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg></div>
+        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
         <div class="map-foot">
           <span><span class="note-tag">HANDLING</span> — Sensitive species &amp; cultural locations generalized for print.</span>
           <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: ECCC critical habitat, asset register</span>
@@ -814,10 +846,7 @@
     const [fmx, fmy] = polar(dwMid, fanR);
 
     let svg = hatchDefs("smk");
-    for (const r of data.layers.smoke_restricted || []) {
-      const d = gjToPath(r.gj, p);
-      if (d) svg += `<path d="${d}" fill="#ece7d8" stroke="#6f6a60" stroke-width="1.2" stroke-dasharray="6 3 2 3"/>`;
-    }
+    svg += renderRestrictedSvg(data.layers.smoke_restricted, p, "smk", true, true);
     svg += renderRoadsSvg(data.layers.smoke_roads, p, 8);
     // Distance rings: 5, 10, 20 km
     for (const km of [5, 10, 20]) {
@@ -854,7 +883,7 @@
 
     return `<section class="sheet" data-sheet="smoke">
       <div class="map-col">
-        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg></div>
+        <div class="map-frame"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${svg}</svg>${draftWatermarkHtml(data)}</div>
         <div class="map-foot">
           <span>Fan drawn from prescribed transport wind range (${wind.min}–${wind.max}° → downwind ${Math.round(dwMid)}°).</span>
           <span>NAD83 / UTM 14N · approx. 1:${p.rf.toLocaleString()} at 11×17 · Sources: smoke.receptor, range roads</span>
@@ -882,6 +911,8 @@
           ${legItem("rec_hi", "Receptor – high")}
           ${legItem("rec_mod", "Receptor – moderate")}
           ${legItem("burn_solid", "Burn unit")}
+          ${legItem("boundary", "CFB Shilo boundary")}
+          ${legItem("cyr", "CYR airspace")}
           ${legItem("highway", "Highway")}
         </div>
         <div class="scale-row">${northArrowSvg()}${scaleBarHtml(p)}</div>
@@ -967,7 +998,8 @@
 
     return `<section class="sheet" data-sheet="behaviour">
       <div class="map-col">
-        <div class="beh-wrap">
+        <div class="beh-wrap" style="position:relative">
+          ${draftWatermarkHtml(data)}
           <div class="beh-top">
             <div class="beh-cell">
               <div class="beh-h">Low end of prescription</div>

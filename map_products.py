@@ -435,7 +435,13 @@ def plan_export_gpkg(pid: int, user=Depends(auth.current_user)):
         _write_gpkg_layer(out_path, "roads", state_wkb("ops.road", "name, road_class", 12000), [("name", "str"), ("road_class", "str")], "MultiLineString")
         _write_gpkg_layer(out_path, "fireguards", state_wkb("ops.fireguard", "name, width_m", local_r), [("name", "str"), ("width_m", "float")], "MultiLineString")
         _write_gpkg_layer(out_path, "water_sources", state_wkb("ops.water_source", "name, kind", local_r, geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"), [("name", "str"), ("kind", "str")], "Point")
-        _write_gpkg_layer(out_path, "restricted_areas", state_wkb("ops.restricted_area", "name, kind", 12000), [("name", "str"), ("kind", "str")], "MultiPolygon")
+        all_rest = state_wkb("ops.restricted_area", "name, kind", 20000)
+        bnd_rows = [r for r in all_rest if re.search(r"shilo.*boundary|canadian forces base shilo|rta.*boundary|base.*boundary", str(r.get("name") or ""), re.I)]
+        cyr_rows = [r for r in all_rest if re.match(r"^CYR(\b|\d)", str(r.get("name") or ""), re.I)]
+        imp_rows = [r for r in all_rest if r not in bnd_rows and r not in cyr_rows]
+        _write_gpkg_layer(out_path, "cfb_shilo_boundary", bnd_rows, [("name", "str"), ("kind", "str")], "MultiPolygon")
+        _write_gpkg_layer(out_path, "cyr_airspace", cyr_rows, [("name", "str"), ("kind", "str")], "MultiPolygon")
+        _write_gpkg_layer(out_path, "restricted_areas", imp_rows, [("name", "str"), ("kind", "str")], "MultiPolygon")
         _write_gpkg_layer(out_path, "bivouacs", state_wkb("ops.bivouac", "name", 10000), [("name", "str")], "MultiPolygon")
         _write_gpkg_layer(out_path, "infra_assets", state_wkb("infra.asset", "name, kind, vulnerability", local_r, geom_expr="ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))"),
                           [("name", "str"), ("kind", "str"), ("vulnerability", "str")], "Point")
