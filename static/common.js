@@ -41,12 +41,27 @@ RX.PARAMS = {
   mixing_height_m: "Mixing height m", vent_index: "Ventilation index", precip_mm: "Rain mm/h",
 };
 
+// Subtypes for holding_line (props.holding_type) and other points (props.subtype)
+RX.HOLD_TYPES = {
+  fireguard:      { label: "Fireguard / road", color: "#8b5a2b", weight: 5,   dash: null },
+  wetline:        { label: "Wet line",         color: "#1d4ed8", weight: 4.5, dash: "8 5" },
+  hose_line:      { label: "Hose line",        color: "#0284c7", weight: 4,   dash: null },
+  sprinkler_line: { label: "Sprinkler line",   color: "#0ea5e9", weight: 4.5, dash: "2 6" },
+  natural:        { label: "Natural barrier",  color: "#4b5563", weight: 4,   dash: "10 4" },
+};
+RX.POINT_SUBTYPES = {
+  pump:           { label: "Pump",                    color: "#0369a1", symbol: "P" },
+  water_bladder:  { label: "Water bladder / pumpkin", color: "#0d9488", symbol: "WB" },
+  engine_staging: { label: "Engine / tender staging", color: "#b45309", symbol: "E" },
+};
+
 RX.featureLayer = (fc, onEach) => L.geoJSON(fc, {
   style: (f) => {
     const p = f.properties || {}, pr = p.props || {};
     const k = RX.KINDS[p.kind] || RX.KINDS.other;
-    if (p.kind === "holding_line" && pr.holding_type === "wetline") {
-      return { color: "#1d4ed8", weight: 4.5, dashArray: "8 5", opacity: 0.95 };
+    if (p.kind === "holding_line") {
+      const ht = RX.HOLD_TYPES[pr.holding_type] || RX.HOLD_TYPES.fireguard;
+      return { color: ht.color, weight: ht.weight, dashArray: ht.dash, lineCap: "round", opacity: 0.95 };
     }
     if (p.kind === "firing_line") {
       const ft = pr.fire_type || "strip_head";
@@ -58,18 +73,23 @@ RX.featureLayer = (fc, onEach) => L.geoJSON(fc, {
     return { color: k.color, weight: k.weight || 2, dashArray: k.dash, fillColor: k.fill || k.color, fillOpacity: k.fillOpacity ?? 0.1 };
   },
   pointToLayer: (f, ll) => {
-    const k = RX.KINDS[f.properties.kind] || RX.KINDS.other;
-    return L.marker(ll, { icon: L.divIcon({ className: "rx-pt", html: `<span style="background:${k.color}">${RX.esc(k.symbol)}</span><b>${RX.esc(f.properties.label || "")}</b>`, iconSize: null }) });
+    const p = f.properties || {}, pr = p.props || {};
+    const sub = p.kind === "other" && pr.subtype ? RX.POINT_SUBTYPES[pr.subtype] : null;
+    const k = sub || RX.KINDS[p.kind] || RX.KINDS.other;
+    return L.marker(ll, { icon: L.divIcon({ className: "rx-pt", html: `<span style="background:${k.color}">${RX.esc(k.symbol)}</span><b>${RX.esc(p.label || "")}</b>`, iconSize: null }) });
   },
   onEachFeature: (f, l) => {
     const p = f.properties, pr = p.props || {}, k = RX.KINDS[p.kind] || RX.KINDS.other;
+    const sub = p.kind === "other" && pr.subtype ? RX.POINT_SUBTYPES[pr.subtype] : null;
+    const ht = p.kind === "holding_line" && pr.holding_type ? RX.HOLD_TYPES[pr.holding_type] : null;
     const m = p.area_ha ? `${p.area_ha} ha` : (p.length_m ? `${Math.round(p.length_m)} m` : "");
     const extra = [];
     if (pr.seq) extra.push(`Step ${pr.seq}`);
     if (pr.fire_type) extra.push(pr.fire_type.replace(/_/g, " "));
     if (pr.paired_wetline) extra.push("paired wetline");
-    if (pr.holding_type === "wetline") extra.push("wet line");
-    l.bindTooltip(`<b>${RX.esc(p.label || k.label)}</b><br>${RX.esc(k.label)}${extra.length ? " · " + RX.esc(extra.join(" · ")) : ""}${m ? " · " + m : ""}`, { sticky: true });
+    if (ht && pr.holding_type !== "fireguard") extra.push(ht.label);
+    const kindLbl = sub ? sub.label : k.label;
+    l.bindTooltip(`<b>${RX.esc(p.label || kindLbl)}</b><br>${RX.esc(kindLbl)}${extra.length ? " · " + RX.esc(extra.join(" · ")) : ""}${m ? " · " + m : ""}`, { sticky: true });
     if (onEach) onEach(f, l);
   },
 });

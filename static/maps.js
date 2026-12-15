@@ -291,11 +291,45 @@
     for (const f of lines || []) {
       const d = gjToPath(f.gj, p);
       if (!d) continue;
-      const isWet = (f.props || {}).holding_type === "wetline";
-      if (isWet) {
-        out += `<path d="${d}" fill="none" stroke="#1f6fb2" stroke-width="4.2" stroke-dasharray="8 4" stroke-linecap="round"/>`;
+      const ht = (f.props || {}).holding_type || "fireguard";
+      if (ht === "wetline") {
+        out += `<path d="${d}" fill="none" stroke="#1d4ed8" stroke-width="4.2" stroke-dasharray="8 4" stroke-linecap="round"/>`;
+      } else if (ht === "hose_line") {
+        out += `<path d="${d}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity="0.7"/>`;
+        out += `<path d="${d}" fill="none" stroke="#0284c7" stroke-width="3.8" stroke-linecap="round"/>`;
+      } else if (ht === "sprinkler_line") {
+        out += `<path d="${d}" fill="none" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round"/>`;
+        out += `<path d="${d}" fill="none" stroke="#0ea5e9" stroke-width="6" stroke-dasharray="2 10" stroke-linecap="round"/>`;
+      } else if (ht === "natural") {
+        out += `<path d="${d}" fill="none" stroke="#4b5563" stroke-width="4" stroke-dasharray="10 4" stroke-linecap="round"/>`;
       } else {
         out += `<path d="${d}" fill="none" stroke="#8b5a2b" stroke-width="5.5" stroke-linecap="round"/>`;
+      }
+    }
+    return out;
+  }
+
+  function renderEquipmentPointsSvg(data, p, vid = null) {
+    let out = "";
+    for (const f of featsByKind(data, "other", vid)) {
+      const sub = (f.props || {}).subtype;
+      if (!sub) continue;
+      const pt = gjPoint(f.gj);
+      if (!pt) continue;
+      const x = p.x(pt[0]), y = p.y(pt[1]);
+      const lbl = f.label || "";
+      if (sub === "pump") {
+        out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8.5" fill="#0369a1" stroke="#fff" stroke-width="1.5"/>
+          <text x="${x.toFixed(1)}" y="${(y + 3.3).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">P</text>`;
+        if (lbl) out += `<text x="${(x + 11).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="10" font-weight="700" fill="#075985" stroke="#f3f1ea" stroke-width="2.8" paint-order="stroke">${esc(lbl)}</text>`;
+      } else if (sub === "water_bladder") {
+        out += `<rect x="${(x - 8).toFixed(1)}" y="${(y - 7).toFixed(1)}" width="16" height="14" rx="3" fill="#0d9488" stroke="#fff" stroke-width="1.5"/>
+          <text x="${x.toFixed(1)}" y="${(y + 3.2).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="800" fill="#fff">WB</text>`;
+        if (lbl) out += `<text x="${(x + 11).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="10" font-weight="700" fill="#115e59" stroke="#f3f1ea" stroke-width="2.8" paint-order="stroke">${esc(lbl)}</text>`;
+      } else if (sub === "engine_staging") {
+        out += `<rect x="${(x - 7).toFixed(1)}" y="${(y - 7).toFixed(1)}" width="14" height="14" rx="2" fill="#b45309" stroke="#fff" stroke-width="1.5"/>
+          <text x="${x.toFixed(1)}" y="${(y + 3.3).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">E</text>`;
+        if (lbl) out += `<text x="${(x + 10).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" font-size="10" font-weight="700" fill="#92400e" stroke="#f3f1ea" stroke-width="2.8" paint-order="stroke">${esc(lbl)}</text>`;
       }
     }
     return out;
@@ -467,6 +501,10 @@
       fire_dir: `<svg width="20" height="12"><line x1="1" y1="6" x2="14" y2="6" stroke="#dc2626" stroke-width="2" stroke-dasharray="4 2"/><path d="M13 3L19 6L13 9Z" fill="#dc2626"/></svg>`,
       holding_fg: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#8b5a2b" stroke-width="4"/></svg>`,
       holding_wet: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#1d4ed8" stroke-width="2.6" stroke-dasharray="4 2"/></svg>`,
+      hose: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#0284c7" stroke-width="3"/></svg>`,
+      sprinkler: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#0284c7" stroke-width="1.6"/><line x1="2" y1="6" x2="18" y2="6" stroke="#0ea5e9" stroke-width="5" stroke-dasharray="2 5" stroke-linecap="round"/></svg>`,
+      pump: `<svg width="20" height="12"><circle cx="10" cy="6" r="5" fill="#0369a1"/><text x="10" y="8.8" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fff">P</text></svg>`,
+      bladder: `<svg width="20" height="12"><rect x="4" y="1" width="12" height="10" rx="2" fill="#0d9488"/><text x="10" y="8.5" text-anchor="middle" font-size="6.5" font-weight="800" fill="#fff">WB</text></svg>`,
       contingency: `<svg width="20" height="12"><line x1="1" y1="6" x2="19" y2="6" stroke="#e08a00" stroke-width="2.6" stroke-dasharray="5 3"/></svg>`,
       cont_area: `<svg width="20" height="12"><rect x="2" y="2" width="16" height="8" fill="rgba(224,138,0,0.12)" stroke="#e08a00" stroke-width="1.5" stroke-dasharray="4 2"/></svg>`,
       trigger: `<svg width="20" height="12"><path d="M10 1L15 6L10 11L5 6Z" fill="#e08a00" stroke="#1c1f22" stroke-width="1"/></svg>`,
@@ -711,6 +749,7 @@
     drawPt("test_fire_site", (x, y, l) => `<path d="M${(x - 7).toFixed(1)} ${(y + 6).toFixed(1)} L${x.toFixed(1)} ${(y - 7).toFixed(1)} L${(x + 7).toFixed(1)} ${(y + 6).toFixed(1)} Z" fill="#c62828" stroke="#fff" stroke-width="1"/><text x="${(x - 10).toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="700" fill="#8c1d18" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "TF")}</text>`);
     drawPt("drop_point", (x, y, l) => `<rect x="${(x - 5.5).toFixed(1)}" y="${(y - 5.5).toFixed(1)}" width="11" height="11" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${(x + 8).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "DP / ICP")}</text>`);
     drawPt("lookout", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">L</text>${l ? `<text x="${x.toFixed(1)}" y="${(y + 19).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l)}</text>` : ""}`);
+    svg += renderEquipmentPointsSvg(data, p, vid);
 
     const fuelStr = (data.fuels_summary || []).slice(0, 3).map((f) => fuelLabel(f.fuel_class)).join(", ") || "See Fuels map";
     const holdList = featsByKind(data, "holding_line", vid).map((f) => f.label).filter(Boolean).join(" · ") || e16.procedures || "Disced fireguards & roads";
@@ -753,6 +792,10 @@
           ${legItem("fire_dir", "Strip head / firing")}
           ${legItem("holding_fg", "Holding – fireguard")}
           ${legItem("holding_wet", "Wetline (holding/paired)")}
+          ${legItem("hose", "Hose line")}
+          ${legItem("sprinkler", "Sprinkler line")}
+          ${legItem("pump", "Pump (P)")}
+          ${legItem("bladder", "Water bladder (WB)")}
           ${legItem("contingency", "Contingency line")}
           ${legItem("escape", "Escape route")}
           ${legItem("safety", "Safety zone")}
@@ -866,6 +909,7 @@
     drawPt("test_fire_site", (x, y, l) => `<path d="M${(x - 7).toFixed(1)} ${(y + 6).toFixed(1)} L${x.toFixed(1)} ${(y - 7).toFixed(1)} L${(x + 7).toFixed(1)} ${(y + 6).toFixed(1)} Z" fill="#c62828" stroke="#fff" stroke-width="1"/><text x="${(x - 10).toFixed(1)}" y="${(y - 7).toFixed(1)}" text-anchor="end" font-size="10.5" font-weight="700" fill="#8c1d18" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "TF")}</text>`);
     drawPt("drop_point", (x, y, l) => `<rect x="${(x - 5.5).toFixed(1)}" y="${(y - 5.5).toFixed(1)}" width="11" height="11" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${(x + 8).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "DP / ICP")}</text>`);
     drawPt("lookout", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">L</text>`);
+    svg += renderEquipmentPointsSvg(data, p, vid);
 
     const lineRows = sortedActive.map((f, li) => {
       const pr = f.props || {};
@@ -1003,6 +1047,7 @@
     drawPt("safety_zone", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="12" fill="#d8f0da" stroke="#2e7d32" stroke-width="2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1b5e20">${esc(l || "SZ")}</text>`);
     drawPt("drop_point", (x, y, l) => `<rect x="${(x - 5.5).toFixed(1)}" y="${(y - 5.5).toFixed(1)}" width="11" height="11" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${(x + 8).toFixed(1)}" y="${(y + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="#1c1f22" stroke="#f3f1ea" stroke-width="2.5" paint-order="stroke">${esc(l || "DP / ICP")}</text>`);
     drawPt("lookout", (x, y, l) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8" fill="#1c1f22" stroke="#fff" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">L</text>`);
+    svg += renderEquipmentPointsSvg(data, p);
 
     const waterRows = waterList.slice(0, 7).map((w, i) =>
       `<tr><td><b>W${i + 1}</b></td><td>${esc(w.name || "Water source")}</td><td>${esc((w.kind || "").replace(/_/g, " ") || "—")}</td><td class="num">${w.km != null ? w.km + " km" : "—"}</td></tr>`
@@ -1061,6 +1106,9 @@
           ${legItem("trigger", "Trigger point (MAP)")}
           ${legItem("holding_fg", "Holding / fireguard")}
           ${legItem("water", "Water source (W#)")}
+          ${legItem("hose", "Hose / sprinkler line")}
+          ${legItem("pump", "Pump (P)")}
+          ${legItem("bladder", "Water bladder (WB)")}
           ${legItem("escape", "Escape route")}
           ${legItem("safety", "Safety zone")}
           ${legItem("dp", "Drop point / ICP")}

@@ -453,12 +453,12 @@ def plan_export_gpkg(pid: int, user=Depends(auth.current_user)):
         ], "MultiLineString")
 
         pt_rows = _wkb_query("""
-            select kind, coalesce(label, '') as label, variant_id,
+            select kind, coalesce(props->>'subtype', '') as subtype, coalesce(label, '') as label, variant_id,
                    ST_AsBinary(ST_Force2D(ST_Transform(ST_Centroid(geom), 3158))) as wkb
             from plans.feature where plan_id = %s and kind in ('safety_zone', 'anchor_point', 'test_fire_site', 'drop_point', 'lookout', 'trigger_point', 'other')
         """, (pid,))
         _write_gpkg_layer(out_path, "plan_points", pt_rows, [
-            ("kind", "str"), ("label", "str"), ("variant_id", "int"),
+            ("kind", "str"), ("subtype", "str"), ("label", "str"), ("variant_id", "int"),
         ], "Point")
 
         # 2. Cartographic helper layers: distance rings (2, 5, 10, 20 km) & smoke transport fan(s)
