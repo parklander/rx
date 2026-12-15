@@ -512,11 +512,12 @@ RX.renderLiveWxCard = async (container, pid, opts = {}) => {
   if (tfBtn && opts.onCopyTestFire) tfBtn.onclick = () => opts.onCopyTestFire(s);
 };
 
-// A staging copy says so on every page, so it can't be mistaken for the live site.
-if (location.hostname.startsWith("staging.")) {
+// A staging copy says so on every page (except print map products), so it can't be mistaken for the live site.
+if (location.hostname.startsWith("staging.") && !location.pathname.startsWith("/maps")) {
   document.title = "STAGING · " + document.title;
   const showBanner = () => {
     const b = document.createElement("div");
+    b.className = "no-print";
     b.textContent = "STAGING: a test copy of rx. Changes here do not affect the live burn plans.";
     b.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:100000;background:#b26a00;color:#fff;font:600 12px/1.6 system-ui,sans-serif;text-align:center;padding:2px 8px;pointer-events:none";
     document.body.appendChild(b);
