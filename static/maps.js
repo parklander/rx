@@ -133,6 +133,13 @@
     return [s[0] / pts.length, s[1] / pts.length];
   }
 
+  function gjStartPoint(gj) {
+    if (!gj) return null;
+    if (gj.type === "LineString" && gj.coordinates && gj.coordinates.length) return gj.coordinates[0];
+    if (gj.type === "MultiLineString" && gj.coordinates && gj.coordinates.length && gj.coordinates[0].length) return gj.coordinates[0][0];
+    return gjPoint(gj);
+  }
+
   function gjBbox(gj) {
     if (!gj) return null;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -340,7 +347,7 @@
         out += `<path d="${d}" fill="none" stroke="#dc2626" stroke-width="2.8" stroke-dasharray="8 4" marker-end="url(#${prefix}-firearr)"/>`;
       }
       if (showBadges) {
-        const pt = gjPoint(f.gj);
+        const pt = gjStartPoint(f.gj);
         if (pt) {
           const x = p.x(pt[0]), y = p.y(pt[1]);
           const lbl = [f.label || "", FIRE_TYPE_LABELS[ft] || "", pr.paired_wetline ? "+Wet" : ""].filter(Boolean).join(" · ");
