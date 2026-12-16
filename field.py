@@ -3,6 +3,7 @@ device with their own ids, so the phone can work offline and resend safely."""
 import io
 import json
 import os
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -197,3 +198,102 @@ def media_get(mid: str, size: str = "full", user=Depends(auth.current_user)):
     if not f.exists():
         raise HTTPException(404, "file missing")
     return FileResponse(f, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+@router.patch("/api/media/{mid}")
+def media_patch(mid: str, body: dict = Body(...), user=Depends(auth.require("planner"))):
+    """Edit a photo's label/caption, tags, or move it to another burn plan."""
+    m = db.one("""
+        select m.id::text as id, m.record_id::text as record_id, r.visit_id::text as visit_id,
+               r.kind, r.item, r.status, r.text, r.data, r.accuracy_m, r.heading_deg, r.observed_at,
+               ST_AsText(r.geom) as geom_wkt
+        from field.media m
+        join field.record r on r.id = m.record_id
+        where m.id = %s
+    """, (mid,))
+    if not m:
+        raise HTTPException(404, "photo not found")
+
+    data = dict(m["data"] or {})
+    caption = body.get("caption")
+    tags = body.get("tags")
+    target_pid = body.get("plan_id")
+
+    with db.tx() as c:
+        rec_id = m["record_id"]
+        sib_cnt = c.execute("select count(*)::int as n from field.media where record_id = %s", (rec_id,)).fetchone()["n"]
+
+        if caption is not None:
+            cap_str = str(caption).strip()
+            mc = dict(data.get("media_captions") or {})
+            mc[mid] = cap_str
+            data["media_captions"] = mc
+            new_text = cap_str if sib_cnt <= 1 else m["text"]
+        else:
+            new_text = m["text"]
+
+        if tags is not None:
+            clean_tags = [str(t).strip() for t in (tags if isinstance(tags, list) else []) if str(t).strip()]
+            mt = dict(data.get("media_tags") or {})
+            mt[mid] = clean_tags
+            data["media_tags"] = mt
+            if sib_cnt <= 1:
+                data["tags"] = clean_tags
+
+        c.execute("update field.record set text = %s, data = %s where id = %s", (new_text, db.jsonb(data), rec_id))
+
+        moved_to = None
+        if target_pid is not None:
+            target_pid = int(target_pid)
+            if not c.execute("select 1 from plans.plan where id = %s", (target_pid,)).fetchone():
+                raise HTTPException(404, "target burn plan not found")
+            tv = c.execute(
+                "select id::text as id from field.visit where plan_id = %s order by started_at desc limit 1",
+                (target_pid,),
+            ).fetchone()
+            if tv:
+                target_vid = tv["id"]
+            else:
+                target_vid = str(uuid.uuid4())
+                c.execute("""
+                    insert into field.visit (id, plan_id, kind, title, started_at, created_by)
+                    values (%s, %s, 'pre_burn_recce', 'Site photos', now(), %s)
+                """, (target_vid, target_pid, user["username"]))
+            if sib_cnt <= 1:
+                c.execute("update field.record set visit_id = %s where id = %s", (target_vid, rec_id))
+            else:
+                new_rid = str(uuid.uuid4())
+                c.execute("""
+                    insert into field.record (id, visit_id, kind, item, status, text, data, accuracy_m, heading_deg, observed_at, created_by, geom)
+                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                            case when %s::text is null then null else ST_GeomFromText(%s, 4326) end)
+                """, (
+                    new_rid, target_vid, m["kind"], m["item"], m["status"],
+                    (data.get("media_captions") or {}).get(mid, m["text"]),
+                    db.jsonb(data), m["accuracy_m"], m["heading_deg"], m["observed_at"],
+                    user["username"], m["geom_wkt"], m["geom_wkt"],
+                ))
+                c.execute("update field.media set record_id = %s where id = %s", (new_rid, mid))
+            moved_to = target_pid
+
+    return {"ok": True, "id": mid, "moved_to": moved_to}
+
+
+@router.delete("/api/media/{mid}")
+def media_delete(mid: str, user=Depends(auth.require("planner"))):
+    """Delete a single site visit photo (and remove its parent record if it was a photo-only record with no other photos)."""
+    m = db.one("""
+        select m.filename, m.record_id::text as record_id, r.kind
+        from field.media m join field.record r on r.id = m.record_id
+        where m.id = %s
+    """, (mid,))
+    if not m:
+        raise HTTPException(404, "photo not found")
+    with db.tx() as c:
+        c.execute("delete from field.media where id = %s", (mid,))
+        rem = c.execute("select count(*)::int as n from field.media where record_id = %s", (m["record_id"],)).fetchone()["n"]
+        if rem == 0 and m["kind"] == "photo":
+            c.execute("delete from field.record where id = %s", (m["record_id"],))
+    for f in (MEDIA / m["filename"], MEDIA / m["filename"].replace(".jpg", "_t.jpg")):
+        f.unlink(missing_ok=True)
+    return {"ok": True, "deleted": mid}

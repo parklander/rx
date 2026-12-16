@@ -326,15 +326,18 @@ def bsop_get(pid: int, user=Depends(auth.current_user)):
     row = db.one("select data, aar, status, updated_at, updated_by from plans.bsop where plan_id = %s", (pid,))
     suggestions = _autofill(pid, user)
     photos = _safe_all("""
-        select m.id::text as id, m.taken_at, m.heading_deg,
-               r.kind as record_kind, coalesce(r.text, '') as caption,
-               v.kind as visit_kind, v.started_at
+        select m.id::text as id, m.record_id::text as record_id, m.taken_at, m.heading_deg,
+               r.kind as record_kind,
+               coalesce(r.data->'media_captions'->>m.id::text, r.text, '') as caption,
+               coalesce(r.data->'media_tags'->m.id::text, r.data->'tags', '[]'::jsonb) as tags,
+               v.kind as visit_kind, v.plan_id, v.started_at
         from field.media m
         join field.record r on r.id = m.record_id
         join field.visit v on v.id = r.visit_id
         where v.plan_id in (select plans.lineage(%s))
-        order by m.taken_at desc nulls last, v.started_at desc limit 48
+        order by m.taken_at desc nulls last, v.started_at desc limit 60
     """, (pid,))
+    plans = _safe_all("select id, name, status from plans.plan where status <> 'cancelled' order by updated_at desc limit 100")
     return {
         "fields": [{"key": k, "label": l, "hint": h, "type": t} for k, l, h, t in BSOP_FIELDS],
         "aar_fields": [{"key": k, "label": l} for k, l in AAR_FIELDS],
@@ -345,6 +348,7 @@ def bsop_get(pid: int, user=Depends(auth.current_user)):
         "updated_by": row["updated_by"] if row else None,
         "suggestions": suggestions,
         "photos": photos,
+        "plans": plans,
     }
 
 
@@ -438,7 +442,8 @@ def bsop_docx(pid: int, user=Depends(auth.current_user)):
     media_map = {}
     if media_ids:
         for mr in _safe_all(
-            "select m.id::text as id, m.filename, m.heading_deg, coalesce(r.text, r.kind) as caption "
+            "select m.id::text as id, m.filename, m.heading_deg, "
+            "coalesce(r.data->'media_captions'->>m.id::text, r.text, r.kind) as caption "
             "from field.media m join field.record r on r.id = m.record_id "
             "where m.id::text = any(%s)",
             (media_ids,),
