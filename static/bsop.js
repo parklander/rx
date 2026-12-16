@@ -92,7 +92,7 @@ const BSOP = (() => {
       }
       const otherPlans = plans.filter((pl) => pl.id !== pid);
       box.innerHTML = `<div class="hint" style="margin-bottom:8px">
-          Select up to <b>2 Fuel</b> (${fuelPhotos.length}/2) and <b>2 Values at Risk</b> (${valuesPhotos.length}/2) photos to embed in <b>Export BSOP (.docx)</b>. Edit labels/tags, move to another plan, or delete below.
+          Selected for <b>Export BSOP (.docx)</b>: <b>${fuelPhotos.length} Fuel</b> · <b>${valuesPhotos.length} Values at Risk</b>. Toggle photos, edit labels/tags, move to another plan, or delete below.
         </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px">${photos.map((ph) => {
           const isF = fuelPhotos.includes(ph.id);
@@ -142,10 +142,10 @@ const BSOP = (() => {
           b.onclick = () => {
             if (b.dataset.pick === "fuel") {
               if (fuelPhotos.includes(mid)) fuelPhotos = fuelPhotos.filter((x) => x !== mid);
-              else { if (fuelPhotos.length >= 2) fuelPhotos.shift(); fuelPhotos.push(mid); }
+              else fuelPhotos.push(mid);
             } else {
               if (valuesPhotos.includes(mid)) valuesPhotos = valuesPhotos.filter((x) => x !== mid);
-              else { if (valuesPhotos.length >= 2) valuesPhotos.shift(); valuesPhotos.push(mid); }
+              else valuesPhotos.push(mid);
             }
             markDirty();
             paintPhotos();

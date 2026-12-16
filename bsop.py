@@ -434,10 +434,10 @@ def bsop_docx(pid: int, user=Depends(auth.current_user)):
             r1.font.size = Pt(8.5)
             r1.font.color.rgb = RGBColor(0x99, 0x99, 0x99)
 
-    # Site pictures frames (embed selected site visit photos if chosen)
+    # Site pictures frames (embed all selected site visit photos in 2-column rows)
     import field as field_mod
-    fuel_ids = list(data.get("fuel_photos") or [])[:2]
-    val_ids = list(data.get("values_photos") or [])[:2]
+    fuel_ids = list(data.get("fuel_photos") or [])
+    val_ids = list(data.get("values_photos") or [])
     media_ids = list({*fuel_ids, *val_ids})
     media_map = {}
     if media_ids:
@@ -456,9 +456,11 @@ def bsop_docx(pid: int, user=Depends(auth.current_user)):
         hr = hp.add_run(heading)
         hr.bold = True
         hr.font.size = Pt(10)
-        ptbl = doc.add_table(rows=1, cols=2)
+        n_rows = max(1, (len(ids) + 1) // 2)
+        ptbl = doc.add_table(rows=n_rows, cols=2)
         ptbl.style = "Table Grid"
-        for idx, cell in enumerate(ptbl.rows[0].cells):
+        for idx in range(n_rows * 2):
+            cell = ptbl.rows[idx // 2].cells[idx % 2]
             cell.width = Inches(3.4)
             mid = ids[idx] if idx < len(ids) else None
             info = media_map.get(mid) if mid else None
