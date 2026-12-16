@@ -17,14 +17,9 @@ const BSOP = (() => {
     const valOf = (k) => (saved[k] !== undefined ? saved[k] : (isFresh ? (sugg[k] || "") : ""));
 
     const photos = res.photos || [];
-    const photoGrid = photos.length
-      ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">${photos.map((ph) =>
-          `<a href="/api/media/${ph.id}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;border:1px solid var(--line);border-radius:6px;padding:4px;background:#fff;width:130px">
-            <img src="/api/media/${ph.id}" alt="${esc(ph.caption || ph.record_kind || "Site photo")}" style="width:120px;height:84px;object-fit:cover;border-radius:4px;display:block">
-            <div class="hint" style="font-size:11px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ph.caption || ph.record_kind || "Site photo")}</div>
-          </a>`
-        ).join("")}</div>`
-      : `<p class="hint" style="margin:4px 0 0">No site visit photos uploaded yet. Record photos on Mobile (Site visit) to show them here.</p>`;
+    let fuelPhotos = Array.isArray(saved.fuel_photos) ? [...saved.fuel_photos] : [];
+    let valuesPhotos = Array.isArray(saved.values_photos) ? [...saved.values_photos] : [];
+    const photoPickerHtml = `<div id="bs-photos" style="margin-top:8px"></div>`;
 
     main.innerHTML = `<div class="doc">${lockHtml}
       <div class="el-headbar">
@@ -55,7 +50,7 @@ const BSOP = (() => {
               : `<textarea data-bs="${f.key}" rows="3" placeholder="${esc(f.hint)}" ${roPlan ? "readonly" : ""}>${esc(v)}</textarea>`;
             return `<div class="bsop-row">
               <div class="bsop-lbl"><label>${esc(f.label)}</label><span class="hint">${esc(f.hint)}</span></div>
-              <div class="bsop-val">${ctl}${f.key === "site_pictures_note" ? photoGrid : ""}</div>
+              <div class="bsop-val">${ctl}${f.key === "site_pictures_note" ? photoPickerHtml : ""}</div>
             </div>`;
           }).join("")}
         </div>
@@ -85,6 +80,47 @@ const BSOP = (() => {
       const sb = document.getElementById("bs-save");
       if (sb) sb.textContent = "Save*";
     };
+
+    const paintPhotos = () => {
+      const box = document.getElementById("bs-photos");
+      if (!box) return;
+      if (!photos.length) {
+        box.innerHTML = `<p class="hint" style="margin:4px 0 0">No site visit photos uploaded yet. Record photos on Mobile (Site visit) to select them here for the BSOP Word export.</p>`;
+        return;
+      }
+      box.innerHTML = `<div class="hint" style="margin-bottom:6px">Pick up to <b>2 Fuel</b> and <b>2 Values at Risk</b> site visit photos to embed in <b>Export BSOP (.docx)</b>:</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">${photos.map((ph) => {
+          const isF = fuelPhotos.includes(ph.id);
+          const isV = valuesPhotos.includes(ph.id);
+          const cap = ph.caption || (ph.record_kind || "Site photo").replace(/_/g, " ");
+          const hdg = ph.heading_deg != null ? ` · ${Math.round(ph.heading_deg)}°` : "";
+          return `<div style="border:2px solid ${isF ? "#2e7d32" : isV ? "#c2410c" : "var(--line)"};border-radius:6px;padding:5px;background:#fff;width:144px;display:flex;flex-direction:column;gap:4px">
+            <a href="/api/media/${ph.id}" target="_blank" rel="noopener" title="Open full size">
+              <img src="/api/media/${ph.id}?size=thumb" alt="${esc(cap)}" style="width:130px;height:90px;object-fit:cover;border-radius:4px;display:block">
+            </a>
+            <div class="hint" style="font-size:11px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(cap + hdg)}">${esc(cap + hdg)}</div>
+            ${roPlan ? "" : `<div style="display:flex;gap:4px">
+              <button type="button" class="btn small" data-pick="fuel" data-mid="${esc(ph.id)}" style="flex:1;padding:2px 4px;font-size:11px;min-height:24px;${isF ? "background:#2e7d32;color:#fff;border-color:#2e7d32" : ""}">${isF ? "✓ Fuel" : "+ Fuel"}</button>
+              <button type="button" class="btn small" data-pick="values" data-mid="${esc(ph.id)}" style="flex:1;padding:2px 4px;font-size:11px;min-height:24px;${isV ? "background:#c2410c;color:#fff;border-color:#c2410c" : ""}">${isV ? "✓ Val" : "+ Val"}</button>
+            </div>`}
+          </div>`;
+        }).join("")}</div>`;
+      box.querySelectorAll("button[data-pick]").forEach((b) => {
+        b.onclick = () => {
+          const mid = b.dataset.mid;
+          if (b.dataset.pick === "fuel") {
+            if (fuelPhotos.includes(mid)) fuelPhotos = fuelPhotos.filter((x) => x !== mid);
+            else { if (fuelPhotos.length >= 2) fuelPhotos.shift(); fuelPhotos.push(mid); }
+          } else {
+            if (valuesPhotos.includes(mid)) valuesPhotos = valuesPhotos.filter((x) => x !== mid);
+            else { if (valuesPhotos.length >= 2) valuesPhotos.shift(); valuesPhotos.push(mid); }
+          }
+          markDirty();
+          paintPhotos();
+        };
+      });
+    };
+    paintPhotos();
     main.querySelectorAll("[data-bs],[data-aar]").forEach((el) => (el.oninput = markDirty));
     if (st) st.onchange = markDirty;
 
@@ -105,7 +141,7 @@ const BSOP = (() => {
     }
 
     const save = async () => {
-      const data = {};
+      const data = { fuel_photos: fuelPhotos, values_photos: valuesPhotos };
       main.querySelectorAll("[data-bs]").forEach((el) => { data[el.dataset.bs] = el.value; });
       const aarOut = {};
       main.querySelectorAll("[data-aar]").forEach((el) => { aarOut[el.dataset.aar] = el.value; });

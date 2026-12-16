@@ -326,12 +326,14 @@ def bsop_get(pid: int, user=Depends(auth.current_user)):
     row = db.one("select data, aar, status, updated_at, updated_by from plans.bsop where plan_id = %s", (pid,))
     suggestions = _autofill(pid, user)
     photos = _safe_all("""
-        select m.id, m.caption, r.kind as record_kind, v.kind as visit_kind, v.started_at
+        select m.id::text as id, m.taken_at, m.heading_deg,
+               r.kind as record_kind, coalesce(r.text, '') as caption,
+               v.kind as visit_kind, v.started_at
         from field.media m
         join field.record r on r.id = m.record_id
         join field.visit v on v.id = r.visit_id
-        where v.plan_id = %s
-        order by v.started_at desc, m.id desc limit 24
+        where v.plan_id in (select plans.lineage(%s))
+        order by m.taken_at desc nulls last, v.started_at desc limit 48
     """, (pid,))
     return {
         "fields": [{"key": k, "label": l, "hint": h, "type": t} for k, l, h, t in BSOP_FIELDS],
@@ -428,8 +430,22 @@ def bsop_docx(pid: int, user=Depends(auth.current_user)):
             r1.font.size = Pt(8.5)
             r1.font.color.rgb = RGBColor(0x99, 0x99, 0x99)
 
-    # Site pictures frames
-    for heading in ("Predominant Fuel Type", "Values at Risk"):
+    # Site pictures frames (embed selected site visit photos if chosen)
+    import field as field_mod
+    fuel_ids = list(data.get("fuel_photos") or [])[:2]
+    val_ids = list(data.get("values_photos") or [])[:2]
+    media_ids = list({*fuel_ids, *val_ids})
+    media_map = {}
+    if media_ids:
+        for mr in _safe_all(
+            "select m.id::text as id, m.filename, m.heading_deg, coalesce(r.text, r.kind) as caption "
+            "from field.media m join field.record r on r.id = m.record_id "
+            "where m.id::text = any(%s)",
+            (media_ids,),
+        ):
+            media_map[mr["id"]] = mr
+
+    for heading, ids in (("Predominant Fuel Type", fuel_ids), ("Values at Risk", val_ids)):
         hp = doc.add_paragraph()
         hp.paragraph_format.space_before = Pt(10)
         hr = hp.add_run(heading)
@@ -437,9 +453,26 @@ def bsop_docx(pid: int, user=Depends(auth.current_user)):
         hr.font.size = Pt(10)
         ptbl = doc.add_table(rows=1, cols=2)
         ptbl.style = "Table Grid"
-        for cell in ptbl.rows[0].cells:
+        for idx, cell in enumerate(ptbl.rows[0].cells):
             cell.width = Inches(3.4)
-            cell.paragraphs[0].add_run("\n\n\n\n\n")
+            mid = ids[idx] if idx < len(ids) else None
+            info = media_map.get(mid) if mid else None
+            img_path = (field_mod.MEDIA / info["filename"]) if info and info.get("filename") else None
+            if img_path and img_path.exists():
+                pimg = cell.paragraphs[0]
+                pimg.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                pimg.add_run().add_picture(str(img_path), width=Inches(3.15))
+                cap = (info.get("caption") or "").strip()
+                if info.get("heading_deg") is not None:
+                    cap = f"{cap} (facing {round(float(info['heading_deg']))}°)".strip()
+                if cap:
+                    pc = cell.add_paragraph(cap)
+                    pc.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    if pc.runs:
+                        pc.runs[0].font.size = Pt(8.5)
+                        pc.runs[0].italic = True
+            else:
+                cell.paragraphs[0].add_run("\n\n\n\n\n")
 
     # Page 4: After Action Review
     doc.add_page_break()

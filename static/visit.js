@@ -157,6 +157,39 @@ async function saveRecord(rec, files) {
   return r;
 }
 
+// Full-screen photo lightbox for mobile site visit map popups
+function openPhotoLightbox(items, startIdx = 0) {
+  if (!items || !items.length) return;
+  let idx = Math.max(0, Math.min(startIdx, items.length - 1));
+  let lb = document.getElementById("rx-lightbox");
+  if (!lb) {
+    lb = document.createElement("div");
+    lb.id = "rx-lightbox";
+    lb.className = "rx-lb";
+    document.body.appendChild(lb);
+  }
+  const paint = () => {
+    const it = items[idx];
+    lb.innerHTML = `<div class="rx-lb-top">
+        <span class="rx-lb-cap">${RX.esc(it.cap || "Site photo")}${items.length > 1 ? ` (${idx + 1}/${items.length})` : ""}</span>
+        <button type="button" class="rx-lb-close" aria-label="Close">✕ Close</button>
+      </div>
+      <div class="rx-lb-body">
+        ${items.length > 1 ? `<button type="button" class="rx-lb-nav prev" aria-label="Previous">‹</button>` : ""}
+        <img src="${it.full}" alt="${RX.esc(it.cap || "Site photo")}">
+        ${items.length > 1 ? `<button type="button" class="rx-lb-nav next" aria-label="Next">›</button>` : ""}
+      </div>`;
+    lb.querySelector(".rx-lb-close").onclick = () => { lb.hidden = true; lb.innerHTML = ""; };
+    const pv = lb.querySelector(".rx-lb-nav.prev");
+    const nx = lb.querySelector(".rx-lb-nav.next");
+    if (pv) pv.onclick = (e) => { e.stopPropagation(); idx = (idx - 1 + items.length) % items.length; paint(); };
+    if (nx) nx.onclick = (e) => { e.stopPropagation(); idx = (idx + 1) % items.length; paint(); };
+    lb.onclick = (e) => { if (e.target === lb || e.target.classList.contains("rx-lb-body")) { lb.hidden = true; lb.innerHTML = ""; } };
+  };
+  lb.hidden = false;
+  paint();
+}
+
 async function drawRecords() {
   if (V.layer) M.map.removeLayer(V.layer);
   V.layer = L.layerGroup().addTo(M.map);
@@ -166,13 +199,39 @@ async function drawRecords() {
   const localPhotos = await getAll("photos");
   for (const r of [...local, ...server]) {
     if (r.lat == null) continue;
-    const dirs = r.media ? r.media.filter((m) => m.heading != null).map((m) => [m.heading, m.fov || 60])
-      : localPhotos.filter((p) => p.record_id === r.id && p.heading_deg != null).map((p) => [p.heading_deg, p.fov_deg || 60]);
-    for (const [h, fov] of dirs) RX.fovWedge(r.lat, r.lon, h, fov).addTo(V.layer);
+    const recPhotos = [];
+    if (r.media && r.media.length) {
+      for (const m of r.media) {
+        const hdg = m.heading != null ? ` · facing ${Math.round(m.heading)}°` : "";
+        recPhotos.push({ thumb: `/api/media/${m.id}?size=thumb`, full: `/api/media/${m.id}`, cap: `${recTitle(r)}${r.text ? " — " + r.text : ""}${hdg}` });
+      }
+    } else {
+      for (const p of localPhotos.filter((x) => x.record_id === r.id)) {
+        const u = URL.createObjectURL(p.blob);
+        const hdg = p.heading_deg != null ? ` · facing ${Math.round(p.heading_deg)}°` : "";
+        recPhotos.push({ thumb: u, full: u, cap: `${recTitle(r)}${r.text ? " — " + r.text : ""}${hdg}` });
+      }
+    }
     const [col, sym] = KIND_STYLE[r.kind] || ["#555", "•"];
     const color = r.kind === "check" && r.status === "issue" ? "#b3261e" : col;
-    L.marker([r.lat, r.lon], { icon: L.divIcon({ className: "rx-pt", html: `<span style="background:${color}">${sym}</span>`, iconSize: null }) })
-      .bindPopup(`<b>${RX.esc(recTitle(r))}</b><br>${RX.esc(r.text || "")}<br><span style="color:#666">${(r.observed_at || "").slice(0, 16).replace("T", " ")}</span>`).addTo(V.layer);
+    const popEl = document.createElement("div");
+    popEl.className = "vpop";
+    popEl.innerHTML = `<div class="vpop-title"><b>${RX.esc(recTitle(r))}</b></div>
+      ${r.text ? `<div class="vpop-txt">${RX.esc(r.text)}</div>` : ""}
+      <div class="vpop-meta">${(r.observed_at || "").slice(0, 16).replace("T", " ")}</div>
+      ${recPhotos.length ? `<div class="vpop-photos">${recPhotos.map((ph, i) => `<img src="${ph.thumb}" class="vpop-img" data-pidx="${i}" alt="Site photo">`).join("")}</div>
+        <button type="button" class="vpop-fs" data-pidx="0">Full screen${recPhotos.length > 1 ? ` (${recPhotos.length} photos)` : ""}</button>` : ""}`;
+    popEl.querySelectorAll("[data-pidx]").forEach((el) => {
+      el.onclick = (ev) => { ev.stopPropagation(); openPhotoLightbox(recPhotos, +el.dataset.pidx); };
+    });
+    const marker = L.marker([r.lat, r.lon], { icon: L.divIcon({ className: "rx-pt", html: `<span style="background:${color}">${sym}</span>`, iconSize: null }) })
+      .bindPopup(popEl, { maxWidth: 280, minWidth: recPhotos.length ? 220 : 140 }).addTo(V.layer);
+    const dirs = r.media ? r.media.filter((m) => m.heading != null).map((m) => [m.heading, m.fov || 60])
+      : localPhotos.filter((p) => p.record_id === r.id && p.heading_deg != null).map((p) => [p.heading_deg, p.fov_deg || 60]);
+    for (const [h, fov] of dirs) {
+      const w = RX.fovWedge(r.lat, r.lon, h, fov).addTo(V.layer);
+      w.on("click", () => marker.openPopup());
+    }
   }
 }
 const recTitle = (r) => r.kind === "prep" ? `Prep: ${r.data?.task_title || ""} · ${r.data?.status || ""}` : r.kind === "check" ? (V.recce.find((i) => i.key === r.item)?.label.split(":")[0] || r.item) + (r.status ? ` · ${r.status}` : "")
